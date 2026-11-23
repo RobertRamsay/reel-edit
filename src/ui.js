@@ -438,6 +438,7 @@ function clipMenu(x, y, c, t) {
     m && !m.offline ? { label: 'Open in Source viewer', act: () => { m.markIn = c.in; m.markOut = c.out; openSource(m); } } : null,
     m && m.offline ? { label: 'Relink media…', act: () => { pendingRelink = m; $('#fileIn').click(); } } : null,
     '-',
+    { label: 'Snap left (to the start or the clip before)', act: () => cmdSnapLeft(UI.sel.has(c.id) ? selClips() : [c]), disabled: !(selClips().length > 1 ? selClips() : [c]).some(k => k.start - leftTarget(k) > EPS) },
     { label: 'Copy', key: 'Ctrl+C', act: () => cmdCopy() },
     { label: 'Duplicate', key: 'Ctrl+D', act: cmdDuplicate },
     { label: 'Ripple delete', key: 'Shift+Del', act: () => cmdDelete(true) },
@@ -461,6 +462,18 @@ function trackMenu(x, y, tr) {
     { label: 'Close all gaps', act: () => closeAllGaps(tr) },
     { label: 'Select all clips on track', act: () => { UI.sel = new Set(clipsOn(tr.id).map(c => c.id)); UI.selXf = null; renderInsp(); dirtyTL = true; } }]);
 }
+$('#bin').addEventListener('contextmenu', e => {
+  if (e.target.closest('.bcard, input, button')) return; // cards have their own menu
+  e.preventDefault();
+  showMenu(e.clientX, e.clientY, [
+    { label: 'Import media…', key: 'Ctrl+I', act: () => $('#fileIn').click() },
+    '-',
+    { label: 'Add title at playhead', key: 'Shift+T', act: () => addGenerator('text') },
+    { label: 'Add colour matte at playhead', act: () => addGenerator('color') },
+    '-',
+    { label: 'Append all to timeline', disabled: !media.size, act: () => { for (const m of media.values()) if (!m.offline) placeMedia(m, 'append'); } },
+    { label: 'Clear filter', disabled: !$('#binFilter').value, act: () => { $('#binFilter').value = ''; renderBin(); } }]);
+});
 function binMenu(x, y, m) {
   showMenu(x, y, [{ head: m.name },
     (m.type === 'audio' || (m.type === 'video' && m.hasAudio !== false)) ? { label: m.type === 'audio' ? 'Edit in audio editor…' : 'Edit its sound in the audio editor…', act: () => openAudioEditor(m), disabled: m.offline } : null,

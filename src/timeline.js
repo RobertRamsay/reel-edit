@@ -729,6 +729,15 @@ function xfadeAllOnTrack(tr) {
 function closeAllGaps(tr) {
   edit(() => { let n = 0; for (let k = 0; k < 500; k++) { const cs = clipsOn(tr.id); let did = false; let endSoFar = 0; for (const c of cs) { if (c.start > endSoFar + EPS) { closeGapAt(tr.id, (endSoFar + c.start) / 2); did = true; n++; break; } endSoFar = Math.max(endSoFar, cend(c)); } if (!did) break; } return n; }, n => n ? `Closed ${n} gap${n > 1 ? 's' : ''}` : 'No gaps');
 }
+// slide clips left along their track to time 0, or until they butt against the clip before
+function leftTarget(c) {
+  let t = 0; for (const o of P.clips) if (o !== c && o.track === c.track && o.start < c.start - EPS) t = Math.max(t, Math.min(cend(o), c.start));
+  return t;
+}
+function cmdSnapLeft(list) {
+  const cs = list.filter(c => !trackOf(c).locked).sort((a, b) => a.start - b.start);
+  edit(() => { let n = 0; for (const c of cs) { const t = leftTarget(c); if (c.start - t > EPS) { c.start = t; n++; } } return n; }, n => n ? `Snapped ${n} clip${n > 1 ? 's' : ''} left` : 'Already at the left');
+}
 function cmdCopy(cut) {
   const cs = selClips(); if (!cs.length) return;
   const s0 = Math.min(...cs.map(c => c.start));
