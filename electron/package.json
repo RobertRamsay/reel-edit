@@ -1,0 +1,10 @@
+{
+  "name": "reel-edit",
+  "productName": "Reel Edit",
+  "version": "0.0.0",
+  "description": "Reel Edit: offline video editor",
+  "main": "main.js",
+  "private": true,
+  "scripts": { "build": "node build.js" },
+  "devDependencies": {}
+}

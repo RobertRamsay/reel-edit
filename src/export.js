@@ -22,10 +22,20 @@ class MP4Reader { // sequential WebCodecs decode from the keyframe before the cl
     const ix = this.ix = m._ix; this.m = m; this.frames = []; this.waiters = new Set(); this.err = null; this.flushed = false; this.wBuf = null; this.wStart = 0;
     let k = 0;
     for (let i = 0; i < ix.n; i++) { if (ix.pts[i] > srcStart + 10) break; if (ix.key[i] && ix.pts[i] <= srcStart + 1e-4) k = i; }
-    this.next = k;
-    const wake = () => { for (const w of [...this.waiters]) w(); };
+    this.next = this.k = k; this.sw = false;
+    this.open('prefer-hardware');
+  }
+  open(hw) {
+    const ix = this.ix, wake = () => { for (const w of [...this.waiters]) w(); };
     this.dec = new VideoDecoder({ output: f => { this.frames.push(f); wake(); }, error: e => { this.err = e; wake(); } });
-    this.dec.configure({ codec: ix.codec, codedWidth: ix.cw, codedHeight: ix.ch, description: ix.description, hardwareAcceleration: 'prefer-hardware' });
+    this.dec.configure({ codec: ix.codec, codedWidth: ix.cw, codedHeight: ix.ch, description: ix.description, hardwareAcceleration: hw });
+  }
+  // no usable hardware decoder (many Linux machines): start again from the same keyframe in software
+  restartSoft() {
+    try { this.dec.close(); } catch (e) { }
+    for (const f of this.frames) f.close();
+    this.frames = []; this.err = null; this.flushed = false; this.next = this.k; this.sw = true;
+    this.open('prefer-software');
   }
   async sample(i) {
     const o = this.ix.off[i], s = this.ix.size[i];
@@ -35,14 +45,15 @@ class MP4Reader { // sequential WebCodecs decode from the keyframe before the cl
   async frameAt(st) { // latest frame with pts ≤ st
     const tol = 5e-4;
     for (; ;) {
-      if (this.err) throw this.err;
+      if (this.err) { if (this.sw) throw this.err; this.restartSoft(); continue; }
       while (this.frames.length >= 2 && this.frames[1].timestamp / 1e6 <= st + tol) this.frames.shift().close();
       const last = this.frames[this.frames.length - 1];
       if ((last && last.timestamp / 1e6 > st + tol) || this.flushed) break;
-      if (this.next >= this.ix.n) { await this.dec.flush(); this.flushed = true; continue; }
+      if (this.next >= this.ix.n) { try { await this.dec.flush(); this.flushed = true; } catch (e) { if (this.sw) throw e; this.err = e; } continue; }
       if (this.dec.decodeQueueSize >= 4) { await codecWait(this.dec, this.waiters); continue; }
       const i = this.next++;
-      this.dec.decode(new EncodedVideoChunk({ type: this.ix.key[i] ? 'key' : 'delta', timestamp: Math.round(this.ix.pts[i] * 1e6), data: await this.sample(i) }));
+      const chunk = new EncodedVideoChunk({ type: this.ix.key[i] ? 'key' : 'delta', timestamp: Math.round(this.ix.pts[i] * 1e6), data: await this.sample(i) });
+      try { this.dec.decode(chunk); } catch (e) { if (this.sw) throw e; this.err = e; continue; }
       if (this.dec.decodeQueueSize >= 2) await nextTick();
     }
     return this.frames[0] || null;

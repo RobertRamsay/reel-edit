@@ -52,4 +52,7 @@ let off = head.length;
 sizes.forEach((s, i) => { const e = 6 + i * 16; head[e] = s >= 256 ? 0 : s; head[e + 1] = s >= 256 ? 0 : s; head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6); head.writeUInt32LE(imgs[i].length, e + 8); head.writeUInt32LE(off, e + 12); off += imgs[i].length; });
 fs.writeFileSync(path.join(__dirname, 'app.ico'), Buffer.concat([head, ...imgs]));
 fs.writeFileSync(path.join(__dirname, 'icon_preview.png'), imgs[0]);
+// PNG set for the macOS .icns and the Linux app icon (electron/icons)
+const edir = path.join(__dirname, '..', 'electron', 'icons'); fs.mkdirSync(edir, { recursive: true });
+for (const n of [16, 32, 64, 128, 256, 512, 1024]) fs.writeFileSync(path.join(edir, 'icon_' + n + '.png'), render(n));
 console.log('app.ico written');
