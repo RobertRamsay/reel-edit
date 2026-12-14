@@ -41,8 +41,8 @@ function aeBuildUI() {
         h('button', { id: 'aeRec', class: 'rec', title: 'Record along: the file plays from the cursor while your mic records — then mix the take in. Use headphones.', onclick: () => aeRecord() }, '● Record'), h('button', { id: 'aeLoop', title: 'Loop the selection while playing', onclick: () => { AE.loop = !AE.loop; $('#aeLoop').classList.toggle('on', AE.loop); if (AE.play) { aeStop(); aePlay(); } } }, '⟲ Loop')),
       grp('View', b('−', () => aeZoom(2), 'Zoom out'), b('+', () => aeZoom(0.5), 'Zoom in (or scroll on the waveform)'), b('Fit', aeFit, 'Show the whole file'), b('Zoom to selection', aeZoomSel, 'Fill the view with the selection')),
       grp('Select', b('All', () => { AE.sel = [0, AE.n]; aeDraw(); }, 'Select everything (Ctrl+A)'), b('None', () => { AE.sel = null; aeDraw(); }, 'Clear the selection — effects then apply to the whole file')),
-      grp('Part', b('Save as new file', () => aeSavePart(), 'Save the selection — or, with nothing selected, what you last cut or copied — to the media bin as its own file'),
-        b('Export part…', () => aeSavePart(true), 'Save the selection (or what you last cut/copied) as a WAV or M4A, using the format by Export file…')),
+      grp('Part', b('Save as new file', () => aeSaveWhole(), 'Save the whole waveform as you see it now, edits included, as a new WAV: asks where to save it and adds it to the media bin. The editor stays open'),
+        b('Export part…', () => aeSavePart(true), 'Needs a selected range (or something you just cut/copied): saves only that part as a WAV or M4A, using the format by Export file…')),
       grp('Edit', b('Undo', aeUndo, 'Ctrl+Z'), b('Redo', aeRedo, 'Ctrl+Y'), b('Cut', aeCut, 'Ctrl+X'), b('Copy', aeCopy, 'Ctrl+C'), b('Paste', aePaste, 'Ctrl+V — replaces the selection, or inserts at the cursor'),
         b('Delete', aeDelete, 'Delete the selection (Del)'), b('Trim to selection', aeTrim, 'Keep only the selection'), b('Silence', aeSilence, 'Make the selection silent'), b('Insert silence…', aeInsertSilence, 'Add silence at the cursor'), b('Reverse', aeReverse, 'Play the selection (or everything) backwards'))),
     h('div', { class: 'aebar aefxbar' },
@@ -324,6 +324,16 @@ function aeCopyName(kind = 'edit') {
   const names = new Set([...media.values()].map(x => x.name));
   for (let i = 1; ; i++) { const nm = `${base} (${kind}${i > 1 || kind === 'part' ? ' ' + i : ''}).wav`; if (!names.has(nm)) return nm; }
 }
+// the whole waveform as it is now (edits included): into the bin and, via the Save dialog, onto disk. The editor stays open.
+async function aeSaveWhole() {
+  await aeBusy('Saving', async () => {
+    const name = aeCopyName();
+    const [a] = await importFiles([new File([wavBlob(AE.ch, AE.sr)], name, { type: 'audio/wav' })], { quiet: true });
+    if (!a) throw new Error('could not add the file');
+    renderBin(); UI.binSel = a.id; download(wavBlob(AE.ch, AE.sr), a.name);
+    toast(`Saved the whole waveform (${aeTime(AE.ch[0].length / AE.sr)}) as “${a.name}” and added it to the media bin`);
+  });
+}
 // the selection, or (nothing selected) what was last cut or copied, as its own file in the bin or exported
 async function aeSavePart(exportIt) {
   const ch = AE.sel && AE.sel[1] > AE.sel[0] ? AE.ch.map(x => x.slice(AE.sel[0], AE.sel[1])) : AE.clip;
@@ -333,7 +343,9 @@ async function aeSavePart(exportIt) {
   await aeBusy('Saving', async () => {
     const [a] = await importFiles([new File([wavBlob(ch, AE.sr)], name, { type: 'audio/wav' })], { quiet: true });
     if (!a) throw new Error('could not add the file');
-    renderBin(); toast(`Saved the ${what} (${aeTime(ch[0].length / AE.sr)}) to the media bin as “${a.name}”`);
+    renderBin(); UI.binSel = a.id;
+    download(wavBlob(ch, AE.sr), a.name); // and a Save dialog, so it also lands on disk (the type is added if you leave it off)
+    toast(`Saved the ${what} (${aeTime(ch[0].length / AE.sr)}) to the media bin as “${a.name}”`);
   });
 }
 async function aeSave(replace) {

@@ -260,10 +260,15 @@ sealed class MainForm : Form
                         ".webm" => "WebM video (*.webm)|*.webm",
                         ".json" => "Reel Edit project (*.reel.json)|*.reel.json;*.json",
                         ".png" => "PNG image (*.png)|*.png",
+                        ".wav" => "WAV audio (*.wav)|*.wav",
+                        ".m4a" => "M4A audio (*.m4a)|*.m4a",
+                        ".mp3" => "MP3 audio (*.mp3)|*.mp3",
                         _ => "All files (*.*)|*.*",
                     },
                     OverwritePrompt = true,
-                    Title = ext == ".json" ? "Save project" : ext == ".png" ? "Save frame" : "Save exported video",
+                    AddExtension = true, // typing a name with no type still gets the right one
+                    DefaultExt = ext.TrimStart('.'),
+                    Title = ext == ".json" ? "Save project" : ext == ".png" ? "Save frame" : ext is ".wav" or ".m4a" or ".mp3" ? "Save audio" : "Save exported video",
                 };
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
