@@ -96,9 +96,9 @@ function aeDrawNow() {
   const cv = $('#aeCv'), box = cv.parentElement.getBoundingClientRect(), dpr = devicePixelRatio || 1, W = box.width, H = box.height;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); aeClampView(); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = '#0c0d10'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#14110d'; g.fillRect(0, 0, W, H);
   const xs = s => (s - AE.t0) / AE.spp, nc = AE.ch.length, laneH = (H - AE_RULER) / nc;
-  if (AE.sel) { const a = xs(AE.sel[0]), b = xs(AE.sel[1]); g.fillStyle = 'rgba(255,138,61,.18)'; g.fillRect(a, AE_RULER, Math.max(1, b - a), H - AE_RULER); }
+  if (AE.sel) { const a = xs(AE.sel[0]), b = xs(AE.sel[1]); g.fillStyle = 'rgba(255,74,28,.18)'; g.fillRect(a, AE_RULER, Math.max(1, b - a), H - AE_RULER); }
   for (let c = 0; c < nc; c++) {
     const top = AE_RULER + c * laneH, mid = top + laneH / 2, amp = laneH / 2 - 4;
     g.fillStyle = '#14171d'; g.fillRect(0, top, W, 1);
@@ -119,16 +119,16 @@ function aeDrawNow() {
     g.fillStyle = 'rgba(255,255,255,.3)'; g.font = '10px "Segoe UI",sans-serif'; g.fillText(nc > 1 ? (c ? 'R' : 'L') : 'Mono', 6, top + 13);
   }
   // ruler
-  g.fillStyle = '#181b21'; g.fillRect(0, 0, W, AE_RULER);
+  g.fillStyle = '#211b14'; g.fillRect(0, 0, W, AE_RULER);
   const secPx = AE.sr / AE.spp, step = [0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find(s => s * secPx >= 90) || 600;
-  g.fillStyle = '#8a92a2'; g.font = '10px ui-monospace,Consolas,monospace';
+  g.fillStyle = '#b3a68c'; g.font = '10px ui-monospace,Consolas,monospace';
   for (let t = Math.floor(AE.t0 / AE.sr / step) * step; ; t += step) {
     const x = xs(t * AE.sr); if (x > W) break; if (x < -60) continue;
     const lab = t < 60 ? +t.toFixed(3) + 's' : `${Math.floor(t / 60)}:${String(+(t % 60).toFixed(2)).padStart(2, '0')}`;
     g.fillRect(Math.round(x), 12, 1, AE_RULER - 12); g.fillText(lab, Math.round(x) + 3, 10);
   }
   // cursor and playhead
-  const cx = Math.round(xs(AE.cur)) + 0.5; g.fillStyle = '#ffd166'; g.fillRect(cx - 0.5, 0, 1.5, H);
+  const cx = Math.round(xs(AE.cur)) + 0.5; g.fillStyle = '#ffc933'; g.fillRect(cx - 0.5, 0, 1.5, H);
   if (AE.play) { const px = Math.round(xs(aePlayPos())) + 0.5; g.fillStyle = '#fff'; g.fillRect(px - 0.5, 0, 1.5, H); }
   aeDrawOverview(); aeStatus();
 }
@@ -137,15 +137,15 @@ function aeDrawOverview() {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr) || !AE.ovImg) {
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height; const g = o.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#101216'; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(91,209,139,.55)';
+    g.fillStyle = '#16120e'; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(91,209,139,.55)';
     const spp = AE.n / W;
     for (let x = 0; x < W; x++) { const s0 = Math.floor(x * spp), s1 = Math.max(s0 + 1, Math.floor((x + 1) * spp)); let hi = 0; for (let c = 0; c < AE.ch.length; c++) { const [lo, h2] = aeRange(c, s0, Math.min(AE.n, s1)); hi = Math.max(hi, h2, -lo); } g.fillRect(x, H / 2 - hi * (H / 2 - 2), 1, Math.max(1, hi * (H - 4))); }
     AE.ovImg = o;
   }
   const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(AE.ovImg, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const k = W / AE.n, vw = $('#aeCv').clientWidth * AE.spp;
-  if (AE.sel) { g.fillStyle = 'rgba(255,138,61,.3)'; g.fillRect(AE.sel[0] * k, 0, Math.max(1, (AE.sel[1] - AE.sel[0]) * k), H); }
-  g.strokeStyle = '#ff8a3d'; g.lineWidth = 1.5; g.strokeRect(AE.t0 * k + 0.75, 0.75, Math.max(3, vw * k) - 1.5, H - 1.5);
+  if (AE.sel) { g.fillStyle = 'rgba(255,74,28,.3)'; g.fillRect(AE.sel[0] * k, 0, Math.max(1, (AE.sel[1] - AE.sel[0]) * k), H); }
+  g.strokeStyle = '#ff4a1c'; g.lineWidth = 1.5; g.strokeRect(AE.t0 * k + 0.75, 0.75, Math.max(3, vw * k) - 1.5, H - 1.5);
 }
 function aeStatus() {
   const s = AE.sr, sel = AE.sel;

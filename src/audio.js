@@ -29,7 +29,7 @@ function tidyEnv(c) {
   c.env = out.length ? out : null;
 }
 function drawEnvTL(g, c, x0, x1, top, hh, sel) {
-  const e = c.env || [], col = sel ? '#ffd166' : 'rgba(255,209,102,.7)';
+  const e = c.env || [], col = sel ? '#ffc933' : 'rgba(255,201,51,.7)';
   g.strokeStyle = col; g.lineWidth = 1.3; g.beginPath();
   const a = Math.max(x0, -2), b = Math.min(x1, TW + 2);
   if (!e.length) { const y = envY(0, top, hh); g.moveTo(a, y); g.lineTo(b, y); }

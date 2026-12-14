@@ -1,4 +1,4 @@
-// Draws the Reel Edit logo (film frame + play triangle) into a multi-size .ico. No dependencies.
+// Draws the Reel Edit logo (film-leader countdown ring) into a multi-size .ico. No dependencies.
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 
 function crc32(buf) {
@@ -22,18 +22,23 @@ function sdTri(x, y, a, b, c) { // inside-negative distance to triangle
   return inside ? -d : d;
 }
 function render(N) {
+  // Leader-countdown mark: tomato tile, ink ring + crosshair, paper sweep wedge
   const out = Buffer.alloc(N * N * 4), ss = 4;
-  const ORANGE = [255, 138, 61], BG = [20, 22, 27];
+  const TOMATO = [255, 74, 28], INK = [20, 17, 13], PAPER = [240, 230, 208];
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
     let acc = [0, 0, 0, 0];
     for (let sy = 0; sy < ss; sy++) for (let sx = 0; sx < ss; sx++) {
       const x = (px + (sx + 0.5) / ss) / N, y = (py + (sy + 0.5) / ss) / N;
       let col = null, a = 0;
-      if (sdRoundBox(x, y, 0.5, 0.5, 0.48, 0.48, 0.2) < 0) { col = BG; a = 1; }
-      const frame = sdRoundBox(x, y, 0.5, 0.5, 0.36, 0.27, 0.07);
-      if (Math.abs(frame) < 0.035) col = ORANGE;
-      for (const fx of [0.3, 0.7]) if (Math.abs(x - fx) < 0.012 && Math.abs(y - 0.5) < 0.25) col = [200, 110, 50];
-      if (sdTri(x, y, [0.43, 0.38], [0.43, 0.62], [0.62, 0.5]) < 0) col = ORANGE;
+      if (sdRoundBox(x, y, 0.5, 0.5, 0.48, 0.48, 0.22) < 0) { col = TOMATO; a = 1; }
+      if (a) {
+        const dx = x - 0.5, dy = y - 0.5, r = Math.hypot(dx, dy);
+        let ang = Math.atan2(dx, -dy); if (ang < 0) ang += Math.PI * 2; // 0 = up, clockwise
+        if (r < 0.31 && ang < Math.PI * 0.55) col = PAPER;                 // the sweep
+        if (Math.abs(r - 0.36) < 0.04) col = INK;                         // outer ring
+        if (r < 0.30 && (Math.abs(dx) < 0.011 || Math.abs(dy) < 0.011) && !(r < 0.31 && ang < Math.PI * 0.55)) col = INK; // crosshair
+        if (r < 0.065) col = INK;                                           // hub
+      }
       if (a) { acc[0] += col[0]; acc[1] += col[1]; acc[2] += col[2]; acc[3] += 255; }
     }
     const n = ss * ss, o = (py * N + px) * 4, al = acc[3] / n;

@@ -608,10 +608,10 @@ function clipAlpha(c, t) {
   return a;
 }
 function drawOffline(g, W, H) {
-  g.fillStyle = '#3a0d14'; g.fillRect(0, 0, W, H);
-  g.strokeStyle = 'rgba(255,77,94,.35)'; g.lineWidth = W / 80;
+  g.fillStyle = '#3a140d'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,61,113,.35)'; g.lineWidth = W / 80;
   for (let x = -H; x < W; x += W / 12) { g.beginPath(); g.moveTo(x, H); g.lineTo(x + H, 0); g.stroke(); }
-  g.fillStyle = '#ff4d5e'; g.font = `800 ${H / 12}px "Segoe UI",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ff3d71'; g.font = `800 ${H / 12}px "Segoe UI",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('MEDIA OFFLINE', W / 2, H / 2);
 }
 function drawText(g, c, t, S, o) {
@@ -789,7 +789,7 @@ function renderSource(g, W, H) {
     g.fillStyle = '#0f1a15'; g.fillRect(0, 0, W, H);
     if (m.peaks) drawWaveGeneric(g, m, 0, m.duration, 0, H * 0.25, W, H * 0.5, '#36946d');
     g.fillStyle = '#5bd18b'; g.font = `600 ${H / 22}px "Segoe UI",sans-serif`; g.textAlign = 'center'; g.fillText(m.name, W / 2, H * 0.15);
-    const x = srcT() / m.duration * W; g.fillStyle = '#ff8a3d'; g.fillRect(x - 1, H * 0.2, 3, H * 0.6);
+    const x = srcT() / m.duration * W; g.fillStyle = '#ff4a1c'; g.fillRect(x - 1, H * 0.2, 3, H * 0.6);
   }
 }
 function drawWaveGeneric(g, m, t0, t1, x, y, w, hh, col) {
@@ -808,14 +808,14 @@ function sizeSrcBar() { const r = sb.getBoundingClientRect(); sb.width = Math.ma
 function drawSrcBar() {
   if (UI.mode !== 'source' || !UI.src) return;
   const m = UI.src, W = sb.width, H = sb.height, d = isFinite(m.duration) ? m.duration : 1, k = devicePixelRatio;
-  sbg.fillStyle = '#101216'; sbg.fillRect(0, 0, W, H);
+  sbg.fillStyle = '#16120e'; sbg.fillRect(0, 0, W, H);
   if (m.thumbs && m.thumbs.length && m.type === 'video') {
     const tw = H * m.w / m.h; sbg.globalAlpha = 0.35;
     for (let x = 0; x < W; x += tw) { const th = m.thumbs[Math.min(m.thumbs.length - 1, Math.floor(x / W * m.thumbs.length))]; sbg.drawImage(th.c, x, 0, tw, H); }
     sbg.globalAlpha = 1;
   } else if (m.peaks) drawWaveGeneric(sbg, m, 0, d, 0, 2 * k, W, H - 4 * k, 'rgba(91,209,139,.5)');
   const a = (m.markIn || 0) / d * W, b = (m.markOut != null ? m.markOut : d) / d * W;
-  sbg.fillStyle = 'rgba(76,201,240,.22)'; sbg.fillRect(a, 0, b - a, H);
-  sbg.fillStyle = '#4cc9f0'; sbg.fillRect(a, 0, 2 * k, H); sbg.fillRect(b - 2 * k, 0, 2 * k, H);
-  const x = srcT() / d * W; sbg.fillStyle = '#ff8a3d'; sbg.fillRect(x - k, 0, 2 * k, H);
+  sbg.fillStyle = 'rgba(111,134,255,.22)'; sbg.fillRect(a, 0, b - a, H);
+  sbg.fillStyle = '#6f86ff'; sbg.fillRect(a, 0, 2 * k, H); sbg.fillRect(b - 2 * k, 0, 2 * k, H);
+  const x = srcT() / d * W; sbg.fillStyle = '#ff4a1c'; sbg.fillRect(x - k, 0, 2 * k, H);
 }

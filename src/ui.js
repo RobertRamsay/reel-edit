@@ -8,6 +8,7 @@ function toast(msg, warn) {
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 350); }, warn ? 3600 : 2000);
 }
 function changed(o = {}) {
+  { const L = $('#leader'); if (L) L.hidden = P.clips.length > 0; }
   dirtyPV = dirtyTL = true;
   if (!UI.drag) syncMedia(UI.t, UI.playing && UI.rate > 0);
   if (o.insp !== false) renderInsp();
@@ -34,7 +35,7 @@ function updTC() {
 function renderBin() {
   const list = $('#binList'); list.innerHTML = '';
   const f = $('#binFilter').value.trim().toLowerCase();
-  $('#binEmpty').hidden = media.size > 0;
+  $('#binEmpty').hidden = media.size > 0; { const L = $('#leader'); if (L) L.hidden = P.clips.length > 0; }
   for (const m of media.values()) {
     if (f && !m.name.toLowerCase().includes(f)) continue;
     const cv = h('canvas', { width: 160, height: 90 });
@@ -69,7 +70,7 @@ function drawBinThumb(m, frac) {
   const cv = m._cv; if (!cv) return;
   const g = cv.getContext('2d'), W = cv.width, H = cv.height;
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  if (m.offline) { g.fillStyle = '#3a0d14'; g.fillRect(0, 0, W, H); g.fillStyle = '#ff4d5e'; g.font = '700 13px "Segoe UI"'; g.textAlign = 'center'; g.fillText('OFFLINE', W / 2, H / 2 - 2); g.font = '11px "Segoe UI"'; g.fillText('click to relink', W / 2, H / 2 + 14); return; }
+  if (m.offline) { g.fillStyle = '#3a140d'; g.fillRect(0, 0, W, H); g.fillStyle = '#ff3d71'; g.font = '700 13px "Segoe UI"'; g.textAlign = 'center'; g.fillText('OFFLINE', W / 2, H / 2 - 2); g.font = '11px "Segoe UI"'; g.fillText('click to relink', W / 2, H / 2 + 14); return; }
   if (m.type === 'audio') {
     g.fillStyle = '#0f1a15'; g.fillRect(0, 0, W, H);
     if (m.peaks) drawWaveGeneric(g, m, 0, m.duration, 4, 10, W - 8, H - 20, '#36946d');
@@ -79,7 +80,7 @@ function drawBinThumb(m, frac) {
   if (!m.thumbs || !m.thumbs.length) { g.fillStyle = '#333'; g.font = '11px "Segoe UI"'; g.textAlign = 'center'; g.fillText('loading…', W / 2, H / 2 + 4); return; }
   const th = m.thumbs[frac == null ? Math.min(m.thumbs.length - 1, Math.floor(m.thumbs.length * 0.2)) : Math.min(m.thumbs.length - 1, Math.floor(frac * m.thumbs.length))].c;
   const k = Math.min(W / th.width, H / th.height); g.drawImage(th, (W - th.width * k) / 2, (H - th.height * k) / 2, th.width * k, th.height * k);
-  if (frac != null) { g.fillStyle = '#ff8a3d'; g.fillRect(frac * W - 1, 0, 2, H); }
+  if (frac != null) { g.fillStyle = '#ff4a1c'; g.fillRect(frac * W - 1, 0, 2, H); }
   drawProxyBadge(g, m, W, H);
 }
 function drawProxyBadge(g, m, W, H) {
@@ -87,8 +88,8 @@ function drawProxyBadge(g, m, W, H) {
   g.font = '700 10px "Segoe UI",sans-serif'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   if (st.status === 'ready') { g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(4, 4, 44, 15); g.fillStyle = '#9ff0c4'; g.fillText('PROXY', 9, 15); }
   else if (st.status === 'building' || st.status === 'queued') {
-    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, H - 16, W, 16); g.fillStyle = '#ff8a3d'; g.fillRect(0, H - 3, W * (st.p || 0), 3);
-    g.fillStyle = '#ffd2b3'; g.fillText(st.status === 'queued' ? 'proxy queued' : UI.playing ? 'proxy paused (playing)' : `making proxy ${Math.round((st.p || 0) * 100)}%`, 5, H - 5);
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, H - 16, W, 16); g.fillStyle = '#ff4a1c'; g.fillRect(0, H - 3, W * (st.p || 0), 3);
+    g.fillStyle = '#ffc9b8'; g.fillText(st.status === 'queued' ? 'proxy queued' : UI.playing ? 'proxy paused (playing)' : `making proxy ${Math.round((st.p || 0) * 100)}%`, 5, H - 5);
   }
 }
 let pendingRelink = null;
@@ -611,7 +612,7 @@ async function openExport() {
     h('div', { class: 'row' }, h('label', {}, 'Speakers'), h('label', { style: 'display:flex;gap:6px;align-items:center' }, mute, 'Silence speakers while rendering')),
     anyProxy ? h('div', { class: 'row' }, h('label', {}, 'Source'), h('label', { style: 'display:flex;gap:6px;align-items:center' }, useProx, 'Render from proxies (smoother on heavy 4K clips, lower resolution)')) : null].filter(Boolean);
   const note = h('p', { class: 'note' }), why = !offline ? webCodecsMissingReason() : null;
-  const warn = why ? h('p', { class: 'note', style: 'color:#ffb27a' }, 'Frame-accurate export (the fast, exact MP4 engine) is unavailable: ' + why) : null;
+  const warn = why ? h('p', { class: 'note', style: 'color:#ff9a7c' }, 'Frame-accurate export (the fast, exact MP4 engine) is unavailable: ' + why) : null;
   const vidRows = [h('div', { class: 'row' }, h('label', {}, 'Frame'), frm), h('div', { class: 'row' }, h('label', {}, 'Resolution'), res), h('div', { class: 'row' }, h('label', {}, 'Quality'), br)];
   const sync = () => {
     const off = eng.value === 'offline', aud = eng.value === 'wav' || eng.value === 'm4a'; rtRows.forEach(r => r.hidden = off || aud); vidRows.forEach(r => r.hidden = aud);
@@ -855,7 +856,7 @@ function drawMeter() {
   meterPk = Math.max(pk, meterPk * 0.9);
   const W = mt.width, H = mt.height, k = clamp((20 * Math.log10(meterPk + 1e-9) + 60) / 60, 0, 1);
   mg.fillStyle = '#000'; mg.fillRect(0, 0, W, H);
-  const gr = mg.createLinearGradient(0, H, 0, 0); gr.addColorStop(0, '#2f9e5f'); gr.addColorStop(0.75, '#d4b13a'); gr.addColorStop(1, '#ff4d5e');
+  const gr = mg.createLinearGradient(0, H, 0, 0); gr.addColorStop(0, '#2f9e5f'); gr.addColorStop(0.75, '#d4b13a'); gr.addColorStop(1, '#ff3d71');
   mg.fillStyle = gr; mg.fillRect(0, H * (1 - k), W, H * k);
 }
 
