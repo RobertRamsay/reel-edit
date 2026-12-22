@@ -296,18 +296,18 @@ function genThumbs(m) {
     m.thumbs = out; el.removeAttribute('src'); el.load(); dirtyTL = true; drawBinThumb(m);
   });
 }
-function wavBlob(chs, sr) {
-  const nc = Math.min(2, chs.length), n = chs[0].length, parts = [], hdr = new DataView(new ArrayBuffer(44));
+function wavBlob(chs, sr) { return new Blob([...wavParts(chs, sr)], { type: 'audio/wav' }); }
+function* wavParts(chs, sr) {
+  const nc = Math.min(2, chs.length), n = chs[0].length, hdr = new DataView(new ArrayBuffer(44));
   const ws = (o, s) => { for (let i = 0; i < 4; i++) hdr.setUint8(o + i, s.charCodeAt(i)); };
   ws(0, 'RIFF'); hdr.setUint32(4, 36 + n * nc * 2, true); ws(8, 'WAVE'); ws(12, 'fmt '); hdr.setUint32(16, 16, true); hdr.setUint16(20, 1, true);
   hdr.setUint16(22, nc, true); hdr.setUint32(24, sr, true); hdr.setUint32(28, sr * nc * 2, true); hdr.setUint16(32, nc * 2, true); hdr.setUint16(34, 16, true); ws(36, 'data'); hdr.setUint32(40, n * nc * 2, true);
-  parts.push(hdr.buffer);
+  yield hdr.buffer;
   for (let s = 0; s < n; s += 1 << 20) {
     const e = Math.min(n, s + (1 << 20)), out = new Int16Array((e - s) * nc);
     for (let i = s, k = 0; i < e; i++) for (let c = 0; c < nc; c++) { const v = chs[c][i]; out[k++] = v < -1 ? -32768 : v > 1 ? 32767 : v * 32767; }
-    parts.push(out.buffer);
+    yield out.buffer;
   }
-  return new Blob(parts, { type: 'audio/wav' });
 }
 // a media file's sound as a WAV: the in-RAM copy analyzeAudio made, else decoded now
 async function audioWav(m) {
@@ -348,6 +348,7 @@ function cmdNormalise(cs) {
 }
 async function analyzeAudio(m) {
   if (!(m.type === 'video' || m.type === 'audio') || !m.file) return;
+  const file = m.file, stale = () => m.file !== file || media.get(m.id) !== m;
   if (m.file.size > 600e6) { m.noPeaks = true; return; }
   try {
     const ab = await m.file.arrayBuffer();
@@ -358,6 +359,11 @@ async function analyzeAudio(m) {
     const HOP = 512, env = new Float32Array(Math.ceil(n / HOP) + 1), nc = chs.length;
     let prev = 0;
     for (let i = 0; i < n; i++) {
+      // Give input and playback callbacks time between waveform batches.
+      if ((i & 0x3ffff) === 0) {
+        if (i) await new Promise(r => setTimeout(r, 0));
+        if (stale()) return;
+      }
       let s = 0, a = 0; for (let k = 0; k < nc; k++) { const v = chs[k][i]; s += v; if (v > a) a = v; else if (-v > a) a = -v; } s /= nc;
       const pi = (i / per) | 0; if (a > peaks[pi]) peaks[pi] = a; // loudest channel, so Normalise never clips
       const d = s - prev; prev = s; env[(i / HOP) | 0] += d * d;
@@ -366,9 +372,19 @@ async function analyzeAudio(m) {
     m.peaks = { rate: PR, data: peaks }; m.env = { rate: sr / HOP, data: env }; m.hasAudio = true;
     // video files: keep the sound as an in-RAM WAV. Seeking audio inside a long-GOP MP4 waits on
     // video keyframes (0.5–1 s here); a WAV seeks instantly. ~10 MB per stereo minute.
-    if (m.type === 'video' && buf.duration <= 20 * 60) { if (m.sndUrl) URL.revokeObjectURL(m.sndUrl); m.sndUrl = URL.createObjectURL(wavBlob(chs, sr)); }
+    if (m.type === 'video' && buf.duration <= 20 * 60) {
+      const parts = [];
+      for (const part of wavParts(chs, sr)) {
+        parts.push(part);
+        if (part.byteLength > 44) await new Promise(r => setTimeout(r, 0));
+        if (stale()) return;
+      }
+      if (m.sndUrl) URL.revokeObjectURL(m.sndUrl);
+      m.sndUrl = URL.createObjectURL(new Blob(parts, { type: 'audio/wav' }));
+      if (!UI.playing && !EXP) resyncSoon();
+    }
     dirtyTL = true; if (m.type === 'audio') drawBinThumb(m);
-  } catch (e) { m.hasAudio = false; }
+  } catch (e) { if (!stale()) m.hasAudio = false; }
 }
 async function importFiles(files, opt = {}) {
   ensureAudio();
@@ -426,24 +442,33 @@ function attachAudio(p) {
 }
 /* Player roles per clip:
    av  – original video element: picture + sound (no proxy)
-   pic – proxy video, picture only (muted)      ┐ used together when a proxy exists:
-   snd – original file in an <audio> element     ┘ cheap picture, exact original sound
+   orig / pic – muted original or proxy picture, paired with snd
+   snd – independent audio from the cached WAV or original file
    hq  – original video, picture only, only while paused → full-quality still */
 let exportSrcProxy = null; // during export: true = render from proxies, false = originals
 function useProxyFor(m) { return !!(m && m.proxy && (exportSrcProxy != null ? exportSrcProxy : UI.proxy)); }
-function clipRoles(c, m) { if (c.kind === 'audio') return ['snd']; if (c.kind !== 'video') return []; return useProxyFor(m) ? ['pic', 'snd'] : ['av']; }
+function clipRoles(c, m) {
+  if (c.kind === 'audio') return ['snd'];
+  if (c.kind !== 'video') return [];
+  // Keep an active soundtrack intact if proxy preparation starts mid-play.
+  if (UI.playing && pool.some(p => p.clipId === c.id && p.role === 'av' && !p.el.paused)) return ['av'];
+  if (useProxyFor(m)) return ['pic', 'snd'];
+  // Pair a muted original with independently seekable sound until the proxy lands.
+  if (!EXP && m?.proxyState && (m.sndUrl || /queued|building/.test(m.proxyState.status))) return ['orig', 'snd'];
+  return ['av'];
+}
 function getEl(c, role) {
   const m = media.get(c.media); if (!m || m.offline || !m.url) return null;
   const url = role === 'pic' ? (m.proxy && m.proxy.url) : role === 'snd' ? (m.sndUrl || m.url) : m.url; if (!url) return null;
   let p = pool.find(p => p.clipId === c.id && p.role === role);
-  if (p && p.url === url) return p;
+  if (p && (p.url === url || (role === 'snd' && UI.playing && !p.el.paused))) return p;
   if (p) { p.clipId = null; p.el.pause(); if (p.gain) p.gain.gain.value = 0; } // a lighter source arrived — swap players
   const kind = role === 'snd' ? 'audio' : 'video';
   p = pool.find(p => !p.clipId && p.role === role && p.url === url);
   if (!p) {
     const el = document.createElement(kind);
     el.preload = 'auto'; el.playsInline = true; el.src = url; el.preservesPitch = true;
-    if (role === 'pic' || role === 'hq') el.muted = true;
+    if (role === 'pic' || role === 'orig' || role === 'hq') el.muted = true;
     el.addEventListener('seeked', () => { dirtyPV = true; if (!UI.playing) resyncSoon(); }); // re-check: a slow seek may have landed after the playhead moved on
     el.addEventListener('loadeddata', () => { dirtyPV = true; });
     if (kind === 'video' && el.requestVideoFrameCallback) { // track the frame actually presented (for the sync readout)
@@ -510,9 +535,14 @@ function syncMedia(t, playing) {
     const target = active ? Math.min(c.in + (t - c.start) * c.speed, c.out - 0.001) : c.in;
     if (playing && active) {
       const r = clamp(c.speed * UI.rate, 0.0625, 16);
-      if (el.playbackRate !== r) el.playbackRate = r;
+      // Let a slow original catch up to the independent audio clock without
+      // seeking back to the previous keyframe or changing the sound's pitch.
+      const drift = target - el.currentTime;
+      const rate = role === 'orig' && !el.paused && Math.abs(drift) > 0.04 * r
+        ? clamp(r * (drift > 0 ? 1.25 : 0.8), 0.0625, 16) : r;
+      if (el.playbackRate !== rate) el.playbackRate = rate;
       // proxies seek in a blink; long-GOP originals take seconds, so correct those far less eagerly
-      const tol = role === 'pic' ? 0.1 : (m && m._ix && m._ix.gopSec > 1 ? 0.6 : 0.2);
+      const tol = role === 'pic' || (role === 'snd' && p.url === m.sndUrl) ? 0.1 : (m && m._ix && m._ix.gopSec > 1 ? 0.6 : 0.2);
       if (el.paused) {
         if (!el.seeking && Math.abs(el.currentTime - target) > 0.04) el.currentTime = target;
         const pr = el.play(); if (pr) pr.catch(() => { });
@@ -658,7 +688,7 @@ function drawVisual(g, c, t, S, alpha = 1, o = {}) {
       }
       else {
         // picture source: proxy/original, upgraded to the full-quality 'hq' frame once it has landed on the right time
-        let p = pool.find(p => p.clipId === c.id && (p.role === 'pic' || p.role === 'av'));
+        let p = pool.find(p => p.clipId === c.id && (p.role === 'pic' || p.role === 'orig' || p.role === 'av'));
         const hq = !UI.playing && pool.find(p => p.clipId === c.id && p.role === 'hq');
         const want = c.in + (t - c.start) * c.speed;
         if (hq && hq.el.readyState >= 2 && !hq.el.seeking && Math.abs(hq.el.currentTime - want) < 0.6 / fps()) p = hq;

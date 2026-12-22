@@ -89,7 +89,9 @@ function drawProxyBadge(g, m, W, H) {
   if (st.status === 'ready') { g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(4, 4, 44, 15); g.fillStyle = '#9ff0c4'; g.fillText('PROXY', 9, 15); }
   else if (st.status === 'building' || st.status === 'queued') {
     g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, H - 16, W, 16); g.fillStyle = '#ff4a1c'; g.fillRect(0, H - 3, W * (st.p || 0), 3);
-    g.fillStyle = '#ffc9b8'; g.fillText(st.status === 'queued' ? 'proxy queued' : UI.playing ? 'proxy paused (playing)' : `making proxy ${Math.round((st.p || 0) * 100)}%`, 5, H - 5);
+    const label = st.status === 'queued' ? 'proxy queued' : EXP || REC ? 'proxy paused'
+      : `${proxyPlayback() ? 'background' : 'making'} proxy ${Math.floor(st.p * 100)}%`;
+    g.fillStyle = '#ffc9b8'; g.fillText(label, 5, H - 5);
   }
 }
 let pendingRelink = null;
@@ -872,7 +874,7 @@ function frameLoop(now) {
     // players start a little late, and mid-play seeks on long-GOP camera files freeze the picture
     if (UI.rate > 0) {
       const ok = p => p.clipId && !p.el.paused && !p.el.seeking && p.el.readyState >= 3;
-      const lead = pool.find(p => ok(p) && (p.role === 'snd' || p.role === 'av')) || pool.find(ok);
+      const lead = pool.find(p => ok(p) && p.role === 'snd') || pool.find(p => ok(p) && p.role === 'av') || pool.find(ok);
       const c = lead && clipById(lead.clipId);
       if (c && t >= c.start && t < cend(c)) {
         const d = c.start + (lead.el.currentTime - c.in) / c.speed - t;

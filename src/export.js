@@ -81,10 +81,10 @@ function makeReader(m, st, c, OW, OH) {
 }
 
 /* ---------- codec selection ---------- */
-async function pickH264(w, h, fps, bps) {
+async function pickH264(w, h, fps, bps, hardwareOnly = false) {
   const mbs = Math.ceil(w / 16) * Math.ceil(h / 16), mbps = mbs * fps;
   const lvl = (mbs <= 8192 && mbps <= 245760) ? '29' : (mbs <= 36864 && mbps <= 983040) ? '33' : '34';
-  for (const prof of ['6400', '4d00', '4200']) for (const hw of ['prefer-hardware', 'no-preference']) {
+  for (const prof of ['6400', '4d00', '4200']) for (const hw of hardwareOnly ? ['prefer-hardware'] : ['prefer-hardware', 'no-preference']) {
     const cfg = { codec: `avc1.${prof}${lvl}`, width: w, height: h, bitrate: bps, framerate: fps, hardwareAcceleration: hw, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (e) { }
   }

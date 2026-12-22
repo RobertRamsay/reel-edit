@@ -62,8 +62,12 @@ Projects
 Proxies (heavy footage)
   Some clips are heavy to preview: 4K, 50/60 fps, or game/screen captures with a keyframe only every
   few seconds. When you import one, the app builds a light proxy in the background: 960 px, 30 fps,
-  with a keyframe every half second. It also keeps the clip's sound as a WAV, and both live in RAM.
-  The bin card shows "making proxy NN%", then a PROXY badge. A 2-minute 4K60 clip takes about 40–60 s.
+  with a keyframe every half second. It uses hardware H.264 encoding when available and falls back
+  to VP8. The bin card shows progress, then a PROXY badge.
+  * Building slows down during playback and runs at full speed again when you pause. Export and
+    microphone recording pause proxy work.
+  * Timeline sound plays independently of the picture while a proxy builds. For videos up to
+    600 MB and 20 minutes, the editor also caches a WAV in RAM for faster audio seeks.
   * While you play or scrub, the preview uses the proxy, so seeks take milliseconds instead of a second or more.
   * Scrub strip: every MP4/MOV video (proxied or not) also keeps small 224 px frames in RAM, up to
     every 0.1 s and at most about 135 MB per clip. While you drag the playhead, the preview shows the

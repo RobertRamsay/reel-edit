@@ -202,31 +202,51 @@ async function decodeAll(m, onFrame, stale, others = []) {
   const dcfg = { codec: ix.codec, codedWidth: ix.cw, codedHeight: ix.ch, description: ix.description, hardwareAcceleration: 'prefer-hardware' };
   if (!(await VideoDecoder.isConfigSupported(dcfg)).supported) { dcfg.hardwareAcceleration = 'no-preference'; if (!(await VideoDecoder.isConfigSupported(dcfg)).supported) throw new Error('codec ' + ix.codec + ' not supported'); }
   let err = null;
-  const dec = new VideoDecoder({ output: fr => { try { onFrame(fr, fr.timestamp / 1e6); } catch (e) { err = e; } finally { fr.close(); } }, error: e => { err = e; } });
-  dec.configure(dcfg);
-  let wStart = 0, wBuf = null;
-  const sample = async i => {
-    const o = ix.off[i], s = ix.size[i];
-    if (!wBuf || o < wStart || o + s > wStart + wBuf.length) { wStart = o; wBuf = await readBytes(m.file, o, Math.min(m.file.size, o + Math.max(8 << 20, s))); }
-    return wBuf.subarray(o - wStart, o - wStart + s);
-  };
-  const codecs = [dec, ...others], busy = () => codecs.some(c => (c.decodeQueueSize ?? c.encodeQueueSize) >= 8);
-  for (let i = 0; i < ix.n; i++) {
-    if (err) { try { dec.close(); } catch (e) { } throw err; }
-    if (stale()) { try { dec.close(); } catch (e) { } return false; }
-    while (UI.playing || EXP) await new Promise(r => setTimeout(r, 250)); // never fight playback for the decoder
-    // wait on the codecs' own dequeue events (timers get throttled in background tabs)
-    while (busy()) await new Promise(r => {
-      const f = () => { codecs.forEach(c => c.removeEventListener('dequeue', f)); clearTimeout(to); r(); };
-      const to = setTimeout(f, 50); codecs.forEach(c => c.addEventListener('dequeue', f));
-    });
-    dec.decode(new EncodedVideoChunk({ type: ix.key[i] ? 'key' : 'delta', timestamp: Math.round(ix.pts[i] * 1e6), data: await sample(i) }));
-    if (i % 45 === 0) proxyTick(m);
-  }
-  await dec.flush(); dec.close();
-  if (err) throw err;
-  return true;
+  const dec = new VideoDecoder({
+    output: fr => {
+      try { if (!err && !stale()) onFrame(fr, fr.timestamp / 1e6); }
+      catch (e) { err = e; } finally { fr.close(); }
+    }, error: e => { err = e; }
+  });
+  const codecs = [dec, ...others];
+  let wStart = 0, wBuf = null, lastTick = 0, nextFeed = 0;
+  try {
+    dec.configure(dcfg);
+    for (let i = 0; i < ix.n; i++) {
+      const o = ix.off[i], size = ix.size[i];
+      if (!wBuf || o < wStart || o + size > wStart + wBuf.length) {
+        wStart = o;
+        wBuf = await readBytes(m.file, o, Math.min(m.file.size, o + Math.max(8 << 20, size)));
+      }
+      // Recheck after every wait. Reserve the codecs for export and recording.
+      for (;;) {
+        if (err) throw err;
+        if (stale()) return false;
+        const playing = proxyPlayback(), now = performance.now();
+        const wait = EXP || REC ? 100 : playing ? nextFeed - now : 0;
+        if (wait > 0) { await new Promise(r => setTimeout(r, wait)); continue; }
+        if (!codecs.some(c => (c.decodeQueueSize ?? c.encodeQueueSize) >= (playing ? 2 : 8))) {
+          // Feed one frame at a time during playback. Back off further if a
+          // player is buffering or the original picture is catching up.
+          const struggling = playing && (srcEl && !srcEl.paused && srcEl.readyState < 3 ||
+            pool.some(p => p.clipId && !p.el.paused && (p.el.readyState < 3 || (p.role === 'orig' && p.el.playbackRate > UI.rate))));
+          nextFeed = playing ? now + (struggling ? 100 : 20) : 0;
+          break;
+        }
+        await new Promise(r => {
+          const f = () => { codecs.forEach(c => c.removeEventListener('dequeue', f)); clearTimeout(to); r(); };
+          const to = setTimeout(f, 50); codecs.forEach(c => c.addEventListener('dequeue', f));
+        });
+      }
+      dec.decode(new EncodedVideoChunk({ type: ix.key[i] ? 'key' : 'delta', timestamp: Math.round(ix.pts[i] * 1e6), data: wBuf.subarray(o - wStart, o - wStart + size) }));
+      if (performance.now() - lastTick >= 150) { lastTick = performance.now(); proxyTick(m); }
+    }
+    await dec.flush();
+    if (err) throw err;
+    return !stale();
+  } finally { if (dec.state !== 'closed') dec.close(); }
 }
+function proxyPlayback() { return UI.playing || (srcEl && !srcEl.paused) || (AE && AE.play); }
 // clips that need no proxy still get a strip: a decode-only pass, no encoding
 async function buildStrip(m) {
   const gen = m.proxyGen, stale = () => m.proxyGen !== gen || m.offline || !!m.proxy;
@@ -235,7 +255,7 @@ async function buildStrip(m) {
   await decodeAll(m, (fr, pts) => { if (pts >= next - s.step * 0.5) { scaler.draw(fr); stripAdd(s, pts, scaler.canvas); next = pts + s.step; } }, stale);
 }
 async function buildProxy(m, gen) {
-  const ix = m._ix, stale = () => m.proxyGen !== gen || m.offline;
+  const stale = () => m.proxyGen !== gen || m.offline;
   if (stale()) return;
   m.proxyState = { status: 'building', p: 0 }; proxyTick(m);
   const t0 = performance.now();
@@ -243,34 +263,63 @@ async function buildProxy(m, gen) {
   let pw, ph;
   if (W >= H) { pw = Math.min(PROXY_W, W); ph = pw * H / W; } else { ph = Math.min(PROXY_W, H); pw = ph * W / H; }
   pw = Math.max(16, Math.round(pw / 2) * 2); ph = Math.max(16, Math.round(ph / 2) * 2);
-  const ecfg = { codec: 'vp8', width: pw, height: ph, bitrate: 3_000_000, framerate: PROXY_FPS };
-  if (!(await VideoEncoder.isConfigSupported(ecfg)).supported) throw new Error('VP8 encoder unavailable');
+  // Use the GPU's AVC encoder when available. A driver may advertise support
+  // but reject the session at configure/flush, so keep the VP8 path as a fallback.
+  const hw = await pickH264(pw, ph, PROXY_FPS, 3_000_000, true);
+  const vp8 = { codec: 'vp8', width: pw, height: ph, bitrate: 3_000_000, framerate: PROXY_FPS };
+  for (const cfg of hw ? [hw, vp8] : [vp8]) {
+    if (stale()) return;
+    try { return await encodeProxy(m, stale, t0, cfg); }
+    catch (e) {
+      if (stale()) return;
+      if (cfg === vp8) throw e;
+      console.warn('Hardware proxy failed, retrying with VP8', e);
+      m.proxyState.p = 0;
+    }
+  }
+}
+async function encodeProxy(m, stale, t0, ecfg) {
+  const { width: pw, height: ph } = ecfg, W = m.w, H = m.h;
   const scaler = makeScaler(pw, ph), oc = scaler.canvas;
-  const out = []; let err = null;
-  const enc = new VideoEncoder({ output: ch => { const d = new Uint8Array(ch.byteLength); ch.copyTo(d); out.push({ ts: ch.timestamp, key: ch.type === 'key', data: d }); }, error: e => { err = e; } });
-  enc.configure(ecfg);
+  const out = []; let err = null, avcC = null;
+  const enc = new VideoEncoder({
+    output: (ch, meta) => {
+      if (meta?.decoderConfig?.description) avcC = new Uint8Array(meta.decoderConfig.description);
+      const data = new Uint8Array(ch.byteLength); ch.copyTo(data);
+      out.push({ ts: ch.timestamp, key: ch.type === 'key', data });
+    }, error: e => { err = e; }
+  });
   const step = 1 / PROXY_FPS, dur = m.duration, thumbs = [], thumbStep = Math.max(1.5, dur / 80), th = 72, tw = Math.max(8, Math.round(th * W / H));
   const strip = makeStrip(m);
-  let nextKeep = -1, kept = 0, nextThumb = 0, nextStrip = 0;
-  const ok = await decodeAll(m, (fr, pts) => {
-    if (pts < nextKeep - step * 0.25) return;
-    nextKeep = Math.max(nextKeep + step, pts + step * 0.5);
-    scaler.draw(fr);
-    const vf = new VideoFrame(oc, { timestamp: fr.timestamp, duration: Math.round(step * 1e6) });
-    enc.encode(vf, { keyFrame: kept % PROXY_GOP === 0 }); vf.close(); kept++;
-    if (pts >= nextStrip - strip.step * 0.5) { stripAdd(strip, pts, oc); nextStrip = pts + strip.step; }
-    if (pts >= nextThumb) {
-      const c = document.createElement('canvas'); c.width = tw; c.height = th; c.getContext('2d').drawImage(oc, 0, 0, tw, th);
-      thumbs.push({ t: pts, c }); nextThumb += thumbStep;
-      if (thumbs.length === 1 || thumbs.length % 8 === 0) { m.thumbs = thumbs.slice(); dirtyTL = true; }
-    }
-    m.proxyState.p = clamp(pts / dur, 0, 1);
-  }, () => stale() || !!err, [enc]);
-  if (!ok) { try { enc.close(); } catch (e) { } if (err) throw err; return; }
-  await enc.flush(); enc.close();
+  let nextKeep = 0, kept = 0, nextThumb = 0, nextStrip = 0;
+  try {
+    enc.configure(ecfg.avc ? { ...ecfg, latencyMode: 'realtime' } : ecfg);
+    const ok = await decodeAll(m, (fr, pts) => {
+      if (pts < nextKeep - step * 0.25) return;
+      nextKeep = Math.max(nextKeep + step, pts + step * 0.5);
+      // Downscale before encoding so neither encoder needs full-size readback.
+      scaler.draw(fr);
+      const vf = new VideoFrame(oc, { timestamp: fr.timestamp, duration: Math.round(step * 1e6) });
+      try { enc.encode(vf, { keyFrame: kept++ % PROXY_GOP === 0 }); }
+      finally { vf.close(); }
+      if (pts >= nextStrip - strip.step * 0.5) { stripAdd(strip, pts, oc); nextStrip = pts + strip.step; }
+      if (pts >= nextThumb) {
+        const c = document.createElement('canvas'); c.width = tw; c.height = th; c.getContext('2d').drawImage(oc, 0, 0, tw, th);
+        thumbs.push({ t: pts, c }); nextThumb += thumbStep;
+        if (thumbs.length === 1 || thumbs.length % 8 === 0) { m.thumbs = thumbs.slice(); dirtyTL = true; }
+      }
+      m.proxyState.p = clamp(pts / dur, 0, 1);
+    }, () => stale() || !!err, [enc]);
+    if (err) throw err;
+    if (!ok) return;
+    await enc.flush();
+  } finally { if (enc.state !== 'closed') enc.close(); }
+  if (stale()) return;
   if (err) throw err;
-  if (!out.length) throw new Error('no frames decoded');
-  const blob = muxWebM(out, pw, ph, dur * 1000);
+  if (!out.length || out.length !== kept) throw new Error('incomplete proxy encode');
+  if (ecfg.avc && !avcC) throw new Error('missing AVC configuration');
+  const blob = ecfg.avc ? muxMP4({ w: pw, h: ph, fps: PROXY_FPS, avcC, samples: out }, null)
+    : muxWebM(out, pw, ph, dur * 1000);
   // sanity check: the browser must accept it
   const url = URL.createObjectURL(blob), v = document.createElement('video'); v.muted = true; v.src = url;
   try { await waitEv(v, 'loadedmetadata', 10000); } catch (e) { URL.revokeObjectURL(url); throw new Error('proxy file not playable'); }
