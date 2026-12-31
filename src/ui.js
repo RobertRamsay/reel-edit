@@ -507,6 +507,7 @@ function binMenu(x, y, m) {
 addEventListener('keydown', e => {
   if (EXP) { if (e.key === 'Escape') cancelExport(); e.preventDefault(); return; }
   if (!$('#modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
+  if (manOpen()) return manKey(e);
   const ae = document.activeElement, tag = ae && ae.tagName;
   if ((tag === 'INPUT' && !['range', 'checkbox', 'color', 'button'].includes(ae.type)) || tag === 'TEXTAREA' || tag === 'SELECT') { if (e.key === 'Escape' || (e.key === 'Enter' && tag === 'INPUT')) ae.blur(); return; }
   const k = e.key, lk = k.length === 1 ? k.toLowerCase() : k, ctrl = e.ctrlKey || e.metaKey, sh = e.shiftKey, alt = e.altKey;
@@ -547,7 +548,7 @@ addEventListener('keydown', e => {
     case '=': case '+': setZoom(UI.pps * 1.5); break; case '-': case '_': setZoom(UI.pps / 1.5); break;
     case '\\': zoomFit(); break;
     case 't': if (sh) addGenerator('text'); else ok = false; break;
-    case '?': openHelp(); break;
+    case '?': openHelp(); break; case 'F1': openManual(); break;
     case 'd': if (sh) toggleDiag(); else ok = false; break;
     case 'p': toggleProxy(); break;
     case 'Tab': setMode(UI.mode === 'source' ? 'timeline' : 'source'); break;
@@ -569,15 +570,18 @@ function toggleLoop() { UI.loop = !UI.loop; $('#tLoop').classList.toggle('on', U
 function openModal(html) { $('#mbox').innerHTML = ''; $('#mbox').append(html); $('#modal').hidden = false; }
 function closeModal() { if (EXP) return; $('#modal').hidden = true; }
 $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
-function openHelp() {
+function shortcutList() {
   const K = (a, b) => h('div', {}, h('span', {}, a), h('span', {}, ...b.split(' / ').flatMap((x, i) => [i ? ' / ' : null, h('kbd', {}, x)])));
-  openModal(h('div', {}, h('h2', {}, 'Shortcuts & tricks'), h('div', { class: 'keys' },
+  return h('div', { class: 'keys' },
     h('h3', {}, 'Playback'), K('Play / pause', 'Space'), K('Shuttle back / stop / fwd (tap again = faster)', 'J / K / L'), K('Step frame (Shift = 1 s)', '← / →'), K('Prev / next edit point', '↑ / ↓'), K('Prev / next marker', '[ / ]'), K('Start / end', 'Home / End'), K('Loop', 'Ctrl+L'), K('Toggle Source / Timeline viewer', 'Tab'),
     h('h3', {}, 'Editing'), K('Split at playhead', 'S / Ctrl+K'), K('Ripple-trim start / end to playhead', 'Q / W'), K('Add transition at nearest cut', 'Ctrl+T'), K('Delete / ripple delete', 'Del / Shift+Del'), K('Copy / cut / paste at playhead', 'Ctrl+C / Ctrl+X / Ctrl+V'), K('Duplicate after selection', 'Ctrl+D'), K('Nudge clip 1 frame (Shift = 10)', 'Alt+← / Alt+→'), K('Undo / redo', 'Ctrl+Z / Ctrl+Shift+Z'), K('Add title', 'Shift+T'), K('Select all', 'Ctrl+A'),
     h('h3', {}, 'Source → timeline (bin item or Source viewer)'), K('Mark in / out (Alt clears)', 'I / O'), K('Append to end of target track', 'E'), K('Insert at playhead (pushes right)', ','), K('Overwrite at playhead', '.'),
-    h('h3', {}, 'Tools & modes'), K('Select / Blade / Slip', 'V / B / Y'), K('Snapping', 'N'), K('Auto cross-fade', 'X'), K('Ripple mode', 'R'), K('Marker (tap while playing)', 'M'), K('Zoom in / out / fit', '= / - / \\'), K('Safe-area guides', 'G'), K('Playback sync readout', 'Shift+D'), K('Proxies on / off', 'P'), K('Export / Save / Open', 'Ctrl+E / Ctrl+S / Ctrl+O'), K('Save as a new file', 'Ctrl+Shift+S'),
+    h('h3', {}, 'Tools & modes'), K('Select / Blade / Slip', 'V / B / Y'), K('Snapping', 'N'), K('Auto cross-fade', 'X'), K('Ripple mode', 'R'), K('Marker (tap while playing)', 'M'), K('Zoom in / out / fit', '= / - / \\'), K('Safe-area guides', 'G'), K('Playback sync readout', 'Shift+D'), K('Proxies on / off', 'P'), K('Export / Save / Open', 'Ctrl+E / Ctrl+S / Ctrl+O'), K('Save as a new file', 'Ctrl+Shift+S'), K('Manual', 'F1'),
     h('h3', {}, 'Mouse'), K('Move · duplicate · insert-drop · no snap', 'Drag / Alt / Ctrl / Shift'), K('Roll a cut between two clips', 'Alt+drag edge'), K('Fade handles', 'Top-corner dots'), K('Move / copy a reframe key (9:16 view)', 'Ctrl+drag / Alt+drag'), K('Keep a 9:16 viewer drag straight', 'Shift'), K('Zoom timeline / scroll tracks', 'Ctrl+wheel / Shift+wheel'), K('Pan', 'Middle-drag'), K('Hover-scrub a bin thumbnail', 'Mouse over'),
-  ), h('p', { html: '<b>Auto cross-fade:</b> with <kbd>X</kbd> on, drag a clip so it overlaps its neighbour and the overlap becomes a transition (video and audio). Drop a clip <i>inside</i> a longer one and it is spliced in with fades on both sides. Turn it off and drops overwrite instead (red preview). <b>Ripple</b> (<kbd>R</kbd>) makes deletes and trims pull later clips along.<br><b>Beat editing:</b> select your music clip → <b>♪ Beats</b> drops markers on the beat; everything snaps to them. Select a bunch of clips → <b>Cut to beat</b> in the inspector lays them out on the beat grid.<br><b>Export</b> decodes every frame exactly and writes an MP4 faster than real time, straight from your original files. Projects save as small <code>.reel.json</code> files; re-import the media and it relinks automatically by file name.' }),
+  );
+}
+function openHelp() {
+  openModal(h('div', {}, h('h2', {}, 'Shortcuts & tricks'), shortcutList(), h('p', { html: '<b>Auto cross-fade:</b> with <kbd>X</kbd> on, drag a clip so it overlaps its neighbour and the overlap becomes a transition (video and audio). Drop a clip <i>inside</i> a longer one and it is spliced in with fades on both sides. Turn it off and drops overwrite instead (red preview). <b>Ripple</b> (<kbd>R</kbd>) makes deletes and trims pull later clips along.<br><b>Beat editing:</b> select your music clip → <b>♪ Beats</b> drops markers on the beat; everything snaps to them. Select a bunch of clips → <b>Cut to beat</b> in the inspector lays them out on the beat grid.<br><b>Export</b> decodes every frame exactly and writes an MP4 faster than real time, straight from your original files. Projects save as small <code>.reel.json</code> files; re-import the media and it relinks automatically by file name.' }),
     h('div', { class: 'foot' }, h('span', { class: 'ver' }, verLine()), h('button', { onclick: () => checkUpdates(true) }, 'Check for updates'), h('button', { class: 'primary', onclick: closeModal }, 'Got it'))));
 }
 function exportFormats() {
@@ -855,7 +859,7 @@ $('#bImport').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; const r = pendingRelink; pendingRelink = null; await importFiles(fs, { relink: r && fs.length === 1 ? r : null }); renderBin(); };
 $('#projIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
 $('#bNew').onclick = newProject; $('#bOpen').onclick = () => $('#projIn').click(); $('#bRecent').onclick = openRecents; $('#bSave').onclick = () => saveProject();
-$('#bUndo').onclick = undo; $('#bRedo').onclick = redo; $('#bHelp').onclick = openHelp; $('#bExport').onclick = openExport;
+$('#bUndo').onclick = undo; $('#bRedo').onclick = redo; $('#bHelp').onclick = openHelpMenu; $('#bExport').onclick = openExport;
 $('#projName').onchange = e => { edit(() => { P.name = e.target.value.trim() || 'Untitled Reel'; }); };
 $('#binFilter').oninput = renderBin;
 $('#bText').onclick = () => addGenerator('text'); $('#bMatte').onclick = () => addGenerator('color');

@@ -21,6 +21,7 @@ Getting started
   1. Drop video, audio and image files anywhere on the window (or click + Import).
   2. Drag them from the Media bin onto the timeline, or select one and press E to append.
   3. Press Space to play. Press Ctrl+E to export an MP4.
+  The full manual is built in: Help > Manual, or press F1.
 
 Cutting and blending
   * Auto cross-fade (X, on by default): drag a clip so it overlaps its neighbour on the
@@ -106,7 +107,7 @@ Notes
   * If the picture lags or stutters, press Shift+D (or the ≋ button under the viewer) to show the
     playback sync readout: render times, drift and dropped frames per clip. The preview drops to ½
     size automatically when your machine can't keep up at full size.
-  * Press ? in the app for the full list of shortcuts.
+  * Press ? in the app for the full list of shortcuts, or F1 for the manual.
 
 Separating sound from video
   Right-click a video in the bin:
@@ -183,10 +184,10 @@ Sound editing
   * Export → Engine → "Audio only · WAV" or "Audio only · M4A (AAC)" renders just the mix.
 
 Version and updates
-  The version shows next to the logo (hover it for the build number and date), in the ? panel and in the
+  The version shows next to the logo (hover it for the build number and date), in the Help menu, the ? panel and the
   exe's window title. A few seconds after start-up, and every 6 hours after that, the app reads a small
   update feed. If a newer build exists, a green "Update available" badge appears in the top bar, and
-  clicking it shows the release notes. "Check for updates" in the ? panel checks on demand. Offline, the
+  clicking it shows the release notes. Help > Check for updates checks on demand. Offline, the
   check fails silently.
   * ReelEdit.exe updates itself: click Update and it downloads in the background while you work, checks
     the download's checksum and swaps in the new exe. Then "Restart now" (or just open it next time).
@@ -202,6 +203,6 @@ Version and updates
     the "releases" repo in version.json (default "repo"), which must be public for the exe to download
     it. Use node release.js --dry to only build and zip.
 
-Source code: src/ (core.js, proxy.js, export.js, timeline.js, ui.js, shell.html). To rebuild ReelEdit.html, run: node src/build.js
+Source code: src/ (core.js, proxy.js, export.js, timeline.js, ui.js, shell.html; the manual's pages are manual.html). To rebuild ReelEdit.html, run: node src/build.js
 Desktop shell: desktop/ (.NET 8 WinForms + WebView2, with the web app embedded). To rebuild the exe, run:
   dotnet publish desktop -c Release -o dist
