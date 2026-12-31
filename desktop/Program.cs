@@ -57,7 +57,7 @@ sealed class MainForm : Form
     const string Host = "reeledit.local";
     const string FileHost = "files.reeledit.local"; // not folder-mapped, so WebResourceRequested owns it
     // REELEDIT_DATA_DIR lets a second (test) instance run with its own engine profile and storage
-    static readonly string DataDir = Environment.GetEnvironmentVariable("REELEDIT_DATA_DIR") is { Length: > 0 } d ? d
+    internal static readonly string DataDir = Environment.GetEnvironmentVariable("REELEDIT_DATA_DIR") is { Length: > 0 } d ? d
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReelEdit");
 
     readonly WebView2 web = new();
@@ -213,7 +213,9 @@ sealed class MainForm : Form
             e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(null, 404, "Not Found", $"Access-Control-Allow-Origin: https://{Host}");
             return;
         }
-        var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan);
+        // the engine can hold the stream open long after reading it, which would block saving over a project: read those whole
+        Stream fs = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? new MemoryStream(File.ReadAllBytes(path))
+            : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan);
         e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(fs, 200, "OK",
             $"Content-Type: application/octet-stream\r\nContent-Length: {fs.Length}\r\nAccess-Control-Allow-Origin: https://{Host}");
     }
@@ -226,7 +228,27 @@ sealed class MainForm : Form
         try { m = JsonDocument.Parse(e.WebMessageAsJson).RootElement; } catch { return; }
         var type = m.TryGetProperty("type", out var t) ? t.GetString() : null;
         if (type == "update") _ = InstallUpdate(m.GetProperty("url").GetString(), m.GetProperty("sha256").GetString());
+        else if (type == "recents") _ = SendRecents();
+        else if (type == "openRecent")
+        {   // only files already on the list: the page can't ask for any other path
+            var want = m.GetProperty("path").GetString();
+            var hit = Recents.Load().FirstOrDefault(p => p.Equals(want, StringComparison.OrdinalIgnoreCase));
+            if (hit != null) { pendingOpen.Add(hit); SendPendingFiles(); }
+        }
+        else if (type == "opened")
+        {   // a project loaded fine: from a file we served, or one picked in the Open dialog
+            if (m.TryGetProperty("url", out var u)) { if (served.TryGetValue(u.GetString().Split('/').Last(), out var p)) Recents.Add(p); }
+            else if (e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault() is { } f) Recents.Add(f.Path);
+        }
         else if (type == "restart" && Updater.Installed) { Updater.Restart(); Close(); }
+    }
+
+    async Task SendRecents()
+    {
+        // off the UI thread: checking a file on a sleeping or missing drive can take seconds
+        var list = await Task.Run(() => Recents.Load().Where(File.Exists)
+            .Select(p => new { path = p, name = Path.GetFileName(p), dir = Path.GetDirectoryName(p) }).ToList());
+        web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "recents", list }));
     }
 
     async Task InstallUpdate(string url, string sha256)
@@ -275,6 +297,16 @@ sealed class MainForm : Form
                     e.ResultFilePath = dlg.FileName;
                     e.Handled = true; // no browser download bubble
                     lastSaveDir = Path.GetDirectoryName(dlg.FileName);
+                    if (ext == ".json")
+                    {
+                        var op = e.DownloadOperation; var file = dlg.FileName;
+                        op.StateChanged += (_, _) =>
+                        {
+                            if (op.State != CoreWebView2DownloadState.Completed) return;
+                            Recents.Add(file);
+                            web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"saved\"}");
+                        };
+                    }
                 }
                 else e.Cancel = true;
             }
@@ -283,6 +315,27 @@ sealed class MainForm : Form
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+}
+
+/// <summary>Paths of the projects last opened or saved, newest first, in recent.json next to the log.</summary>
+static class Recents
+{
+    const int Max = 10;
+    static string FilePath => Path.Combine(MainForm.DataDir, "recent.json");
+    public static List<string> Load()
+    {
+        try { return JsonSerializer.Deserialize<List<string>>(File.ReadAllText(FilePath)) ?? new(); }
+        catch { return new(); } // none yet, or unreadable
+    }
+    public static void Add(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        var list = Load();
+        list.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, path);
+        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(list.Take(Max))); }
+        catch (Exception ex) { Log.Write("recent list not saved: " + ex.Message); }
+    }
 }
 
 /// <summary>

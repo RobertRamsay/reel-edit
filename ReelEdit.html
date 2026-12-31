@@ -194,6 +194,8 @@ button.rec.recon{background:var(--red);border-color:var(--red);color:#fff}
 #menu{position:fixed;z-index:50;min-width:200px;background:var(--bg2);border:1px solid var(--line2);border-radius:7px;padding:4px;box-shadow:0 12px 36px rgba(0,0,0,.55)}
 #menu .mi{display:flex;align-items:center;gap:18px;padding:5px 9px;border-radius:4px;cursor:pointer}
 #menu .mi span{flex:1}
+#menu .mi .mn{flex:0 1 auto;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx3);font-size:11px}
+#menu .mi:hover .mn{color:inherit}
 #menu .mi:hover{background:var(--acc);color:#1d0e02}
 #menu .mi:hover kbd{background:rgba(0,0,0,.15);color:#1d0e02;border-color:rgba(0,0,0,.2)}
 #menu .mi.dis{opacity:.4;pointer-events:none}
@@ -261,6 +263,7 @@ input,select,textarea{border-radius:3px;background:var(--ink)}
     <div class="grp">
       <button id="bNew" title="New project">New</button>
       <button id="bOpen" title="Open project file (Ctrl+O)">Open</button>
+      <button id="bRecent" title="Projects you opened or saved recently">Recent ▾</button>
       <button id="bSave" title="Save project file (Ctrl+S)">Save</button>
     </div>
     <div class="grp">
@@ -4177,7 +4180,7 @@ function showMenu(x, y, items) {
     if (it === '-') { m.append(h('div', { class: 'sep' })); continue; }
     if (it.head) { m.append(h('div', { class: 'mh' }, it.head)); continue; }
     if (it.chips) { m.append(h('div', { class: 'chips' }, it.label ? h('span', { class: 'cl' }, it.label) : null, it.chips.map(ch => h('button', { class: (ch.on ? 'on ' : '') + (ch.cls || ''), style: ch.style || '', title: ch.title || '', onclick: () => { hideMenu(); ch.act(); } }, ch.label || '')))); continue; }
-    const b = h('div', { class: 'mi' + (it.disabled ? ' dis' : '') }, h('span', {}, it.label), it.key ? h('kbd', {}, it.key) : null);
+    const b = h('div', { class: 'mi' + (it.disabled ? ' dis' : ''), title: it.title || '' }, h('span', {}, it.label), it.note ? h('span', { class: 'mn' }, it.note) : null, it.key ? h('kbd', {}, it.key) : null);
     b.addEventListener('click', () => { hideMenu(); it.act(); });
     m.append(b);
   }
@@ -4533,8 +4536,11 @@ function projectJSON() {
     media: [...media.values()].map(m => ({ id: m.id, name: m.name, size: m.size, type: m.type, duration: isFinite(m.duration) ? m.duration : null, w: m.w, h: m.h, markIn: m.markIn ?? null, markOut: m.markOut ?? null, picOnly: !!m.picOnly })) };
 }
 function saveProject() {
-  const blob = new Blob([JSON.stringify(projectJSON(), null, 1)], { type: 'application/json' });
-  download(blob, (P.name || 'project') + '.reel.json'); toast('Project saved (media stays where it is — re-import to relink)');
+  const json = JSON.stringify(projectJSON(), null, 1), name = (P.name || 'project') + '.reel.json';
+  savingState = snapState();
+  // the desktop shell reports back once the file is really written (the Save dialog can be cancelled)
+  if (!DESKTOP) { savedState = savingState; addRecentCopy(name, json); }
+  download(new Blob([json], { type: 'application/json' }), name); toast('Project saved (media stays where it is — re-import to relink)');
 }
 function loadProject(o) {
   if (!o || o.app !== 'ReelEdit' || !o.project) throw new Error('Not a Reel Edit project');
@@ -4552,9 +4558,40 @@ function loadProject(o) {
   HIST.undo = []; HIST.redo = []; updUndoBtns();
   UI.sel.clear(); UI.selXf = null; UI.targetV = UI.targetA = null; UI.t = 0;
   $('#xfType').value = P.settings.xfType; $('#xfDur').value = P.settings.xfDur;
-  afterRestore(); renderBin(); zoomFit();
+  afterRestore(); renderBin(); zoomFit(); savedState = snapState();
   const off = [...media.values()].filter(m => m.offline && P.clips.some(c => c.media === m.id)).length;
   if (off) toast(`${off} media file${off > 1 ? 's' : ''} offline — drop the files in to relink`, true); else toast('Project loaded');
+}
+/* recent projects: the desktop shell keeps the list, because only it knows the files' paths. A browser
+   can't reopen a file by itself, so there the list holds a copy of each project as last opened or saved. */
+const RECENT_MAX = 10, RECENT_CHARS = 1.5e6; // localStorage is shared with the autosave, so leave it room
+let savedState = null, savingState = null;
+const recentLabel = n => n.replace(/\.json$/i, '').replace(/\.reel$/i, '');
+function recentCopies() { try { const l = JSON.parse(localStorage.getItem('reeledit.recent') || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+function addRecentCopy(name, json) {
+  const l = [{ name, at: Date.now(), json: JSON.stringify(JSON.parse(json)) }, ...recentCopies().filter(r => r.name !== name)].slice(0, RECENT_MAX);
+  if (l[0].json.length > RECENT_CHARS) l.shift(); // too big to keep a copy of: don't push the others out for it
+  while (l.length && l.reduce((n, r) => n + r.json.length, 0) > RECENT_CHARS) l.pop();
+  try { localStorage.setItem('reeledit.recent', JSON.stringify(l)); } catch (e) { }
+}
+async function openProjectFile(f, url) {
+  try {
+    const s = await f.text(); loadProject(JSON.parse(s));
+    if (!DESKTOP) addRecentCopy(f.name, s);
+    else if (url) window.chrome.webview.postMessage({ type: 'opened', url });
+    else window.chrome.webview.postMessageWithAdditionalObjects({ type: 'opened' }, [f]); // the shell can read a picked file's path
+  } catch (err) { toast('Could not open: ' + err.message, true); }
+}
+function openRecents() {
+  if (DESKTOP) return window.chrome.webview.postMessage({ type: 'recents' }); // answered with the list
+  showRecents(recentCopies().map(r => ({ name: r.name, note: new Date(r.at).toLocaleDateString(), title: 'The project as you last opened or saved it here', open: () => openProjectFile(new File([r.json], r.name)) })));
+}
+function showRecents(list) {
+  const r = $('#bRecent').getBoundingClientRect();
+  showMenu(r.left, r.bottom + 4, list.length ? list.map(it => ({ label: recentLabel(it.name), note: it.note, title: it.title, act: () => {
+    if (P.clips.length && snapState() !== savedState && !confirm(`Open “${recentLabel(it.name)}”? Changes to this project that you haven't saved will be lost.`)) return;
+    it.open();
+  } })) : [{ label: 'No recent projects yet', disabled: true }]);
 }
 let asTimer = 0;
 let frameSwap = false; // withFrame has the project's frame swapped for an export — don't autosave that
@@ -4578,8 +4615,8 @@ function newProject() {
 /* ---------- wiring ---------- */
 $('#bImport').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; const r = pendingRelink; pendingRelink = null; await importFiles(fs, { relink: r && fs.length === 1 ? r : null }); renderBin(); };
-$('#projIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { loadProject(JSON.parse(await f.text())); } catch (err) { toast('Could not open: ' + err.message, true); } };
-$('#bNew').onclick = newProject; $('#bOpen').onclick = () => $('#projIn').click(); $('#bSave').onclick = saveProject;
+$('#projIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
+$('#bNew').onclick = newProject; $('#bOpen').onclick = () => $('#projIn').click(); $('#bRecent').onclick = openRecents; $('#bSave').onclick = saveProject;
 $('#bUndo').onclick = undo; $('#bRedo').onclick = redo; $('#bHelp').onclick = openHelp; $('#bExport').onclick = openExport;
 $('#projName').onchange = e => { edit(() => { P.name = e.target.value.trim() || 'Untitled Reel'; }); };
 $('#binFilter').oninput = renderBin;
@@ -4809,13 +4846,15 @@ if (DESKTOP) {
   // files dropped on the exe / "Open with" arrive as URLs the shell streams from disk
   window.chrome.webview.addEventListener('message', async e => {
     const d = e.data; if (d && d.type === 'update') return onUpdateMsg(d);
+    if (d && d.type === 'saved') { savedState = savingState; return; }
+    if (d && d.type === 'recents') return showRecents(d.list.map(r => ({ name: r.name, note: r.dir, title: r.path, open: () => window.chrome.webview.postMessage({ type: 'openRecent', path: r.path }) })));
     if (!d || d.type !== 'open') return;
-    const files = [];
+    const files = [], urls = new Map();
     for (const f of d.files) {
-      try { files.push(new File([await (await fetch(f.url)).blob()], f.name)); } catch (err) { toast('Could not open ' + f.name, true); }
+      try { const r = await fetch(f.url); if (!r.ok) throw 0; const o = new File([await r.blob()], f.name); files.push(o); urls.set(o, f.url); } catch (err) { toast('Could not open ' + f.name, true); }
     }
     const proj = files.find(f => /\.json$/i.test(f.name));
-    if (proj) { try { loadProject(JSON.parse(await proj.text())); } catch (err) { toast('Could not open project: ' + err.message, true); } }
+    if (proj) await openProjectFile(proj, urls.get(proj));
     const med = files.filter(f => f !== proj);
     if (med.length) { await importFiles(med); renderBin(); }
   });

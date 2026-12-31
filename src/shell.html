@@ -194,6 +194,8 @@ button.rec.recon{background:var(--red);border-color:var(--red);color:#fff}
 #menu{position:fixed;z-index:50;min-width:200px;background:var(--bg2);border:1px solid var(--line2);border-radius:7px;padding:4px;box-shadow:0 12px 36px rgba(0,0,0,.55)}
 #menu .mi{display:flex;align-items:center;gap:18px;padding:5px 9px;border-radius:4px;cursor:pointer}
 #menu .mi span{flex:1}
+#menu .mi .mn{flex:0 1 auto;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx3);font-size:11px}
+#menu .mi:hover .mn{color:inherit}
 #menu .mi:hover{background:var(--acc);color:#1d0e02}
 #menu .mi:hover kbd{background:rgba(0,0,0,.15);color:#1d0e02;border-color:rgba(0,0,0,.2)}
 #menu .mi.dis{opacity:.4;pointer-events:none}
@@ -261,6 +263,7 @@ input,select,textarea{border-radius:3px;background:var(--ink)}
     <div class="grp">
       <button id="bNew" title="New project">New</button>
       <button id="bOpen" title="Open project file (Ctrl+O)">Open</button>
+      <button id="bRecent" title="Projects you opened or saved recently">Recent ▾</button>
       <button id="bSave" title="Save project file (Ctrl+S)">Save</button>
     </div>
     <div class="grp">

@@ -58,6 +58,8 @@ Projects
   When you reopen a project, drop the same files back in and they relink automatically
   by file name. The app also autosaves the timeline in the browser, and on the next
   launch it offers to restore your last session.
+  Recent lists the last 10 projects you opened or saved. In the desktop app it opens the file itself
+  (moved or deleted files are left out). In a browser it opens a copy kept from your last open or save.
 
 Proxies (heavy footage)
   Some clips are heavy to preview: 4K, 50/60 fps, or game/screen captures with a keyframe only every
