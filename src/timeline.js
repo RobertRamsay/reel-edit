@@ -56,6 +56,12 @@ function blitTimeline() {
     g.strokeStyle = '#ff4a1c'; g.lineWidth = 1; g.beginPath(); g.moveTo(px, RULER - 4); g.lineTo(px, TH - SBH); g.stroke();
     g.fillStyle = '#ff4a1c'; g.beginPath(); g.moveTo(px - 6, 2); g.lineTo(px + 6, 2); g.lineTo(px + 6, RULER - 10); g.lineTo(px, RULER - 4); g.lineTo(px - 6, RULER - 10); g.closePath(); g.fill();
   }
+  // the key you can grab (Ctrl held) or are dragging goes over the playhead, which would otherwise hide it
+  const held = UI.drag && UI.drag.type === 'rfKey', ak = held ? UI.drag.k : !UI.drag && UI.hover && UI.hover.zone === 'rfKey' ? UI.hover.k : null;
+  if (ak && rfKeysShown() && P.reframe.keys.includes(ak)) {
+    rfDiamond(g, Math.round(X(ak.t)) + .5, 6); g.fillStyle = '#ffc933'; g.fill();
+    if (held) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.lineJoin = 'miter'; g.stroke(); }
+  }
 }
 function drawTimelineBase() {
   const g = tbg; g.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -123,6 +129,8 @@ function drawTimelineBase() {
   g.fillStyle = '#14110d'; g.fillRect(0, TH - SBH, TW, SBH);
   g.fillStyle = (d && d.type === 'sb') ? '#5a4e3e' : '#40372b'; g.beginPath(); g.roundRect(sxp + 1, TH - SBH + 2, sw - 2, SBH - 4, 4); g.fill();
 }
+const rfKeysShown = () => !!P.reframe && P.reframe.keys.length > 0 && UI.view === 'reframe';
+function rfDiamond(g, x, r) { const y = RULER - 7; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); }
 function drawRuler(g, tk, end) {
   g.fillStyle = '#211b14'; g.fillRect(0, 0, TW, RULER); g.fillStyle = '#0f0c09'; g.fillRect(0, RULER - 1, TW, 1);
   if (P.inPt != null || P.outPt != null) {
@@ -139,10 +147,10 @@ function drawRuler(g, tk, end) {
     const lab = tk.major < 1 ? fmtTC(t) : (t >= 3600 ? Math.floor(t / 3600) + ':' : '') + String(Math.floor(t / 60) % 60).padStart(t >= 3600 ? 2 : 1, '0') + ':' + String(Math.round(t % 60) % 60).padStart(2, '0');
     g.fillText(lab, Math.round(X(t)) + 4, 10);
   }
-  if (P.reframe && P.reframe.keys.length && UI.view === 'reframe') for (const k of P.reframe.keys) {
+  if (rfKeysShown()) for (const k of P.reframe.keys) {
     const x = Math.round(X(k.t)) + .5; if (x < -6 || x > TW + 6) continue;
     g.fillStyle = Math.abs(k.t - UI.t) < 0.5 / fps() ? '#fff' : '#ff4a1c';
-    g.beginPath(); g.moveTo(x, RULER - 11); g.lineTo(x + 4, RULER - 7); g.lineTo(x, RULER - 3); g.lineTo(x - 4, RULER - 7); g.closePath(); g.fill();
+    rfDiamond(g, x, 4); g.fill();
   }
   for (const mk of P.markers) {
     const x = Math.round(X(mk.t)); if (x < -8 || x > TW + 8) continue;
@@ -291,8 +299,15 @@ function syncHeads() { $('#headInner').style.transform = `translateY(${-UI.sy}px
 /* ---------- hit testing ---------- */
 function laneAt(y) { const L = layout(); return L.find(l => y >= l.y && y < l.y + l.h) || null; }
 function trackIndexAtY(y) { const L = layout(); if (!L.length) return -1; if (y < L[0].y) return 0; for (let i = 0; i < L.length; i++) if (y < L[i].y + L[i].h) return i; return L.length - 1; }
+let ctrlHeld = false; // Ctrl (⌘ on a Mac) makes the reframe keys in the ruler grabbable
+function rfKeyNear(x) {
+  let best = null, bd = 9;
+  if (rfKeysShown()) for (const k of P.reframe.keys) { const d = Math.abs(X(k.t) - x); if (d < bd) { bd = d; best = k; } }
+  return best;
+}
 function hit(x, y) {
   if (y >= TH - SBH) return { zone: 'sb' };
+  if (y < RULER && ctrlHeld) { const k = rfKeyNear(x); if (k) return { zone: 'rfKey', k }; }
   if (y < RULER) { for (const mk of P.markers) if (!mk.beat && Math.abs(X(mk.t) - x) <= 5 && y > 10) return { zone: 'marker', mk }; return { zone: 'ruler' }; }
   const lay = laneAt(y); if (!lay) return { zone: 'empty' };
   const tr = lay.tr, cs = clipsOn(tr.id), t = T(x), base = { track: tr, lay, t };
@@ -328,6 +343,7 @@ const HINTS = {
   fadeIn: 'Drag to set fade-in (video and audio)', fadeOut: 'Drag to set fade-out (video and audio)',
   xf: 'Transition — click to edit, right-click for types, Delete makes it a hard cut',
   ruler: 'Click or drag to scrub · M marker · I / O set range', marker: 'Click to jump · drag to move · double-click to rename · right-click to delete',
+  rfKey: 'Drag to move this key in time — its framing goes with it · Shift skips snapping',
   lane: 'Drag to box-select · right-click for gap tools',
   env: 'Volume line — click to add a point and drag it · Shift skips the 0 dB snap', envPt: 'Drag the volume point · Alt+click deletes it', locked: 'Track is locked', sb: 'Drag to scroll',
 };
@@ -345,6 +361,8 @@ function hoverUpdate(x, y) {
     case 'env': cur = 'copy'; break; case 'envPt': cur = 'move'; break;
   }
   if (H.zone === 'ruler' || H.zone === 'marker') cur = 'pointer';
+  if (H.zone === 'ruler' && rfKeysShown()) hint += ' · Ctrl+drag moves a key';
+  if (H.zone === 'rfKey') cur = 'grab';
   tl.style.cursor = cur; setHint(hint); dirtyTL = true;
 }
 
@@ -366,6 +384,12 @@ function snapT(t, targets) {
 }
 
 /* ---------- pointer interactions ---------- */
+// pressing or letting go of Ctrl updates the key highlight without waiting for the mouse to move
+let lastPtr = null;
+function setCtrl(on) { if (on === ctrlHeld) return; ctrlHeld = on; if (UI.hover && lastPtr && !UI.drag) hoverUpdate(lastPtr.x, lastPtr.y); }
+addEventListener('keydown', e => setCtrl(e.ctrlKey || e.metaKey));
+addEventListener('keyup', e => setCtrl(e.ctrlKey || e.metaKey));
+addEventListener('blur', () => setCtrl(false));
 function ptr(e) { const r = tl.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 tl.addEventListener('pointerdown', e => {
   ensureAudio(); hideMenu();
@@ -375,6 +399,7 @@ tl.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (UI.mode === 'source') setMode('timeline');
   try { tl.setPointerCapture(e.pointerId); } catch (_) { }
+  ctrlHeld = e.ctrlKey || e.metaKey;
   const H = hit(x, y), before = snapState();
   const base = { x0: x, y0: y, mx: x, my: y, before, moved: false };
   noSnap = e.shiftKey;
@@ -385,6 +410,8 @@ tl.addEventListener('pointerdown', e => {
       UI.drag = { ...base, type: 'sb', sx: UI.sx, cl }; break;
     }
     case 'ruler': UI.drag = { ...base, type: 'scrub' }; scrubTo(x); break;
+    case 'rfKey': // no snapping to other keys: two can't share a frame
+      UI.drag = { ...base, type: 'rfKey', k: H.k, t0: H.k.t, sx0: UI.sx, targets: snapTargets(null).filter(v => !P.reframe.keys.some(k => Math.abs(k.t - v) < EPS)) }; tl.style.cursor = 'grabbing'; break;
     case 'marker': UI.drag = { ...base, type: 'marker', mk: H.mk, t0: H.mk.t }; break;
     case 'fadeIn': case 'fadeOut': selectOnly(H.c); UI.drag = { ...base, type: H.zone, c: H.c }; break;
     case 'env': case 'envPt': {
@@ -444,6 +471,7 @@ function scrubTo(x) {
 }
 tl.addEventListener('pointermove', e => {
   const { x, y } = ptr(e), d = UI.drag;
+  lastPtr = { x, y }; ctrlHeld = e.ctrlKey || e.metaKey;
   if (!d) { hoverUpdate(x, y); return; }
   d.mx = x; d.my = y; noSnap = e.shiftKey;
   if (Math.abs(x - d.x0) > 3 || Math.abs(y - d.y0) > 3) d.moved = true;
@@ -453,6 +481,15 @@ tl.addEventListener('pointermove', e => {
     case 'sb': UI.sx = Math.max(0, d.sx + (x - d.x0) / TW * d.cl * UI.pps); break;
     case 'scrub': autoScroll(x); scrubTo(x); break;
     case 'marker': { let t = Math.max(0, T(x)); const s = snapT(t, snapTargets(null).filter(v => Math.abs(v - d.t0) > EPS)); d.mk.t = s.hit ? s.t : q(t); UI.snapLine = s.hit ? s.t : null; break; }
+    case 'rfKey': {
+      if (!d.moved) break;
+      autoScroll(x);
+      const ks = P.reframe.keys, raw = Math.max(0, d.t0 + (x - d.x0 + UI.sx - d.sx0) / UI.pps);
+      const s = snapT(raw, d.targets), t = q(s.t);
+      // over another key it waits at the last free frame
+      if (!ks.some(k => k !== d.k && Math.abs(k.t - t) < 0.5 / fps())) { d.k.t = t; ks.sort((a, b) => a.t - b.t); UI.snapLine = s.hit ? t : null; }
+      UI.info = 'Key @ ' + fmtTC(d.k.t); dirtyPV = true; rfInfo(); break;
+    }
     case 'fadeIn': case 'fadeOut': {
       const c = d.c, len = cdur(c);
       if (d.type === 'fadeIn') c.fadeIn = clamp(q(T(x) - c.start), 0, len - (c.fadeOut || 0));
@@ -503,6 +540,7 @@ function endDrag(e, cancel) {
       break;
     }
     case 'marker': if (!d.moved) { setTime(d.mk.t); } else commit(d.before); break;
+    case 'rfKey': if (d.moved && commit(d.before)) toast('Key moved to ' + fmtTC(d.k.t)); break;
     case 'env': tidyEnv(d.c); commit(d.before); break;
     case 'trimL': case 'trimR': case 'fadeIn': case 'fadeOut': case 'slip':
       if (UI.autoX) ensureXf([d.c.track]); commit(d.before); break;
