@@ -197,7 +197,7 @@ sealed class MainForm : Form
         {
             var token = Guid.NewGuid().ToString("N");
             served[token] = p;
-            return new { url = $"https://{FileHost}/{token}", name = Path.GetFileName(p) };
+            return new { url = $"https://{FileHost}/{token}", name = Path.GetFileName(p), path = p };
         }).ToList();
         pendingOpen.Clear();
         Log.Write("open " + files.Count + " file(s)");
@@ -237,10 +237,58 @@ sealed class MainForm : Form
         }
         else if (type == "opened")
         {   // a project loaded fine: from a file we served, or one picked in the Open dialog
-            if (m.TryGetProperty("url", out var u)) { if (served.TryGetValue(u.GetString().Split('/').Last(), out var p)) Recents.Add(p); }
-            else if (e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault() is { } f) Recents.Add(f.Path);
+            if (m.TryGetProperty("url", out var u)) { if (served.TryGetValue(u.GetString().Split('/').Last(), out var p)) { Recents.Add(p); projectDir = Path.GetDirectoryName(p); } }
+            else if (e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault() is { } f && f.Path.Length > 0) { Recents.Add(f.Path); projectDir = Path.GetDirectoryName(f.Path); }
         }
+        else if (type == "path")
+        {   // empty for sounds made in the app (recordings, clean copies): they aren't files on disk
+            var file = e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault()?.Path;
+            if (!string.IsNullOrEmpty(file)) web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "path", id = m.GetProperty("id").GetString(), path = file }));
+        }
+        else if (type == "relink") _ = Relink(m.Clone());
         else if (type == "restart" && Updater.Installed) { Updater.Restart(); Close(); }
+    }
+
+    record Wanted(string id, string name, long size, string path);
+    static readonly HashSet<string> MediaExt = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".ogv", ".avi",
+        ".mp3", ".wav", ".ogg", ".oga", ".m4a", ".aac", ".flac", ".opus", ".weba", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".svg" };
+    string projectDir; // where the open project was loaded from
+
+    // hands the page readable handles (not copies, footage can be huge) for the media of a project that are still on disk
+    async Task Relink(JsonElement m)
+    {
+        try
+        {
+            var items = m.GetProperty("items").Deserialize<List<Wanted>>();
+            var dirs = new List<string> { m.GetProperty("dir").GetString(), projectDir };
+            var found = await Task.Run(() =>
+            {   // off the UI thread: a sleeping or missing drive can take seconds
+                var hits = new Dictionary<string, string>();
+                foreach (var w in items)
+                    if (Usable(w.path)) { hits[w.id] = w.path; dirs.Add(Path.GetDirectoryName(w.path)); }
+                foreach (var w in items.Where(w => !hits.ContainsKey(w.id) && !string.IsNullOrEmpty(w.name)))
+                    foreach (var d in dirs.Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        var p = Path.Combine(d, Path.GetFileName(w.name));
+                        if (Usable(p) && new FileInfo(p).Length == w.size) { hits[w.id] = p; break; }
+                    }
+                return hits.ToList();
+            });
+            Log.Write($"relink: {found.Count} of {items.Count} found");
+            if (web.CoreWebView2 == null) return;
+            var handles = found.Select(f => (object)web.CoreWebView2.Environment.CreateWebFileSystemFileHandle(f.Value, CoreWebView2FileSystemHandlePermission.ReadOnly)).ToList();
+            var json = JsonSerializer.Serialize(new { type = "relink", items = found.Select(f => new { id = f.Key, path = f.Value }), onLoad = dirs[0] == null });
+            if (handles.Count == 0) web.CoreWebView2.PostWebMessageAsJson(json); else web.CoreWebView2.PostWebMessageAsJson(json, handles);
+        }
+        catch (Exception ex) { Log.Write("relink failed: " + ex); }
+    }
+
+    // A project may come from someone else, so its paths aren't trusted: media files only, and no \\server
+    // paths (just touching one sends your Windows login to that server). Mapped network drives are fine.
+    static bool Usable(string p)
+    {
+        try { return !string.IsNullOrEmpty(p) && p.Length > 3 && char.IsAsciiLetter(p[0]) && p[1] == ':' && p[2] is '\\' or '/' && MediaExt.Contains(Path.GetExtension(p)) && File.Exists(p); }
+        catch { return false; }
     }
 
     async Task SendRecents()

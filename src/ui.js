@@ -737,14 +737,14 @@ function grabFrame() {
 /* ---------- project save / load / autosave ---------- */
 function projectJSON() {
   return { app: 'ReelEdit', v: 1, saved: new Date().toISOString(), project: JSON.parse(snapState()),
-    media: [...media.values()].map(m => ({ id: m.id, name: m.name, size: m.size, type: m.type, duration: isFinite(m.duration) ? m.duration : null, w: m.w, h: m.h, markIn: m.markIn ?? null, markOut: m.markOut ?? null, picOnly: !!m.picOnly })) };
+    media: [...media.values()].map(m => ({ id: m.id, name: m.name, size: m.size, type: m.type, duration: isFinite(m.duration) ? m.duration : null, w: m.w, h: m.h, markIn: m.markIn ?? null, markOut: m.markOut ?? null, picOnly: !!m.picOnly, path: m.path || null })) };
 }
 function saveProject() {
   const json = JSON.stringify(projectJSON(), null, 1), name = (P.name || 'project') + '.reel.json';
   savingState = snapState();
   // the desktop shell reports back once the file is really written (the Save dialog can be cancelled)
   if (!DESKTOP) { savedState = savingState; addRecentCopy(name, json); }
-  download(new Blob([json], { type: 'application/json' }), name); toast('Project saved (media stays where it is — re-import to relink)');
+  download(new Blob([json], { type: 'application/json' }), name); toast('Project saved ' + (DESKTOP ? '(media files stay where they are)' : '(media stays where it is — re-import to relink)'));
 }
 function loadProject(o) {
   if (!o || o.app !== 'ReelEdit' || !o.project) throw new Error('Not a Reel Edit project');
@@ -753,7 +753,7 @@ function loadProject(o) {
   for (const mm of o.media || []) {
     const ex = [...media.values()].find(x => !x.offline && x.name === mm.name && (!mm.size || x.size === mm.size));
     if (ex) { idMap[mm.id] = ex.id; ex.picOnly = !!mm.picOnly; continue; }
-    if (media.has(mm.id)) { idMap[mm.id] = mm.id; continue; }
+    if (media.has(mm.id)) { const m = media.get(mm.id); if (m.offline && mm.path) m.path = mm.path; idMap[mm.id] = mm.id; continue; }
     media.set(mm.id, { ...mm, duration: mm.duration == null ? Infinity : mm.duration, offline: true });
     idMap[mm.id] = mm.id;
   }
@@ -764,7 +764,7 @@ function loadProject(o) {
   $('#xfType').value = P.settings.xfType; $('#xfDur').value = P.settings.xfDur;
   afterRestore(); renderBin(); zoomFit(); savedState = snapState();
   const off = [...media.values()].filter(m => m.offline && P.clips.some(c => c.media === m.id)).length;
-  if (off) toast(`${off} media file${off > 1 ? 's' : ''} offline — drop the files in to relink`, true); else toast('Project loaded');
+  if (off && !DESKTOP) toast(`${off} media file${off > 1 ? 's' : ''} offline — drop the files in to relink`, true); else toast('Project loaded');
 }
 /* recent projects: the desktop shell keeps the list, because only it knows the files' paths. A browser
    can't reopen a file by itself, so there the list holds a copy of each project as last opened or saved. */
@@ -778,12 +778,32 @@ function addRecentCopy(name, json) {
   while (l.length && l.reduce((n, r) => n + r.json.length, 0) > RECENT_CHARS) l.pop();
   try { localStorage.setItem('reeledit.recent', JSON.stringify(l)); } catch (e) { }
 }
+/* finding a project's media again (desktop): projects store each file's path. The shell looks there, then for
+   the same name and size next to the project or in a folder where another of its files was found. */
+function askPath(m, f) { try { window.chrome.webview.postMessageWithAdditionalObjects({ type: 'path', id: m.id }, [f]); } catch (e) { } }
+function relinkMedia(dir) {
+  const items = [...media.values()].filter(m => m.offline).map(m => ({ id: m.id, name: m.name, size: m.size || 0, path: m.path || null }));
+  if (DESKTOP && items.length) window.chrome.webview.postMessage({ type: 'relink', items, dir: dir || null });
+}
+async function onRelink(items, handles, onLoad) {
+  let n = 0;
+  for (let i = 0; i < items.length; i++) {
+    const m = media.get(items[i].id); if (!m || !m.offline) continue; // relinked by hand meanwhile, or gone
+    try { const f = await handles[i].getFile(); f.diskPath = items[i].path; n += (await importFiles([f], { relink: m, auto: true, quiet: true })).length; } catch (e) { }
+  }
+  if (!n && !onLoad) return;
+  renderBin(); renderInsp(); dirtyPV = dirtyTL = true;
+  const off = [...media.values()].filter(m => m.offline && P.clips.some(c => c.media === m.id)).length;
+  if (off) toast(`${off} media file${off > 1 ? 's' : ''} not found — click one in the bin to locate it`, true);
+  else if (n && !onLoad) toast(`Found ${n} more media file${n > 1 ? 's' : ''} in the same folder`);
+}
 async function openProjectFile(f, url) {
   try {
     const s = await f.text(); loadProject(JSON.parse(s));
     if (!DESKTOP) addRecentCopy(f.name, s);
     else if (url) window.chrome.webview.postMessage({ type: 'opened', url });
     else window.chrome.webview.postMessageWithAdditionalObjects({ type: 'opened' }, [f]); // the shell can read a picked file's path
+    relinkMedia();
   } catch (err) { toast('Could not open: ' + err.message, true); }
 }
 function openRecents() {
@@ -970,8 +990,8 @@ function boot() {
     const s = JSON.parse(localStorage.getItem('reeledit.autosave') || 'null');
     if (s && s.project && s.project.clips && s.project.clips.length) {
       const bn = $('#banner'); bn.innerHTML = '';
-      bn.append(h('span', {}, `Restore your last session “${s.project.name}” (${s.project.clips.length} clips, ${new Date(s.saved).toLocaleString()})? You'll re-drop the media files to relink them.`),
-        h('button', { class: 'primary', onclick: () => { bn.hidden = true; try { loadProject(s); } catch (e) { toast(e.message, true); } } }, 'Restore'),
+      bn.append(h('span', {}, `Restore your last session “${s.project.name}” (${s.project.clips.length} clips, ${new Date(s.saved).toLocaleString()})?${DESKTOP ? '' : " You'll re-drop the media files to relink them."}`),
+        h('button', { class: 'primary', onclick: () => { bn.hidden = true; try { loadProject(s); relinkMedia(); } catch (e) { toast(e.message, true); } } }, 'Restore'),
         h('button', { onclick: () => { bn.hidden = true; } }, 'Dismiss'));
       bn.hidden = false;
     }
@@ -1033,7 +1053,7 @@ function openRestart() {
   const media = P.clips.some(c => c.media);
   openModal(h('div', {}, h('h2', {}, `Reel Edit v${newRelease.version} is installed`),
     h('p', {}, 'Restart now to use it, or carry on — it opens next time you start Reel Edit.'),
-    media ? h('p', { style: 'color:var(--tx2)' }, 'Your timeline is autosaved and offered back after the restart; you\'ll re-drop the media files to relink them.') : null,
+    media ? h('p', { style: 'color:var(--tx2)' }, 'Your timeline is autosaved and offered back after the restart; your media files are found again by themselves.') : null,
     h('div', { class: 'foot' }, h('button', { onclick: closeModal }, 'Later'),
       h('button', { class: 'primary', disabled: !!EXP, onclick: () => {
         clearTimeout(asTimer); try { localStorage.setItem('reeledit.autosave', JSON.stringify(projectJSON())); } catch (e) { }
@@ -1050,12 +1070,18 @@ if (DESKTOP) {
   // files dropped on the exe / "Open with" arrive as URLs the shell streams from disk
   window.chrome.webview.addEventListener('message', async e => {
     const d = e.data; if (d && d.type === 'update') return onUpdateMsg(d);
+    if (d && d.type === 'path') {
+      const m = media.get(d.id); if (!m) return;
+      m.path = d.path; scheduleAutosave();
+      return relinkMedia(d.path.replace(/[\\/][^\\/]*$/, '')); // the other missing files are probably in the same folder
+    }
+    if (d && d.type === 'relink') return onRelink(d.items, e.additionalObjects || [], d.onLoad);
     if (d && d.type === 'saved') { savedState = savingState; return; }
     if (d && d.type === 'recents') return showRecents(d.list.map(r => ({ name: r.name, note: r.dir, title: r.path, open: () => window.chrome.webview.postMessage({ type: 'openRecent', path: r.path }) })));
     if (!d || d.type !== 'open') return;
     const files = [], urls = new Map();
     for (const f of d.files) {
-      try { const r = await fetch(f.url); if (!r.ok) throw 0; const o = new File([await r.blob()], f.name); files.push(o); urls.set(o, f.url); } catch (err) { toast('Could not open ' + f.name, true); }
+      try { const r = await fetch(f.url); if (!r.ok) throw 0; const o = new File([await r.blob()], f.name); o.diskPath = f.path; files.push(o); urls.set(o, f.url); } catch (err) { toast('Could not open ' + f.name, true); }
     }
     const proj = files.find(f => /\.json$/i.test(f.name));
     if (proj) await openProjectFile(proj, urls.get(proj));

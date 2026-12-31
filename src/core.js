@@ -402,14 +402,15 @@ async function importFiles(files, opt = {}) {
     if (m.sndUrl) URL.revokeObjectURL(m.sndUrl);
     m.proxyGen = (m.proxyGen || 0) + 1; // a build for the old file must not finish onto the new one
     freeStrip(m);
-    Object.assign(m, { file: f, url: URL.createObjectURL(f), offline: false, size: f.size, type, thumbs: null, peaks: null, env: null, proxy: null, proxyState: null, _ix: null, info: null, sndUrl: null });
-    try { await probe(m); } catch (e) { toast('Could not read ' + f.name, true); media.delete(m.id); continue; }
+    Object.assign(m, { file: f, url: URL.createObjectURL(f), offline: false, size: f.size, type, thumbs: null, peaks: null, env: null, proxy: null, proxyState: null, _ix: null, info: null, sndUrl: null, path: f.diskPath || null });
+    if (DESKTOP && !m.path) askPath(m, f); // so a saved project can find the file again
+    try { await probe(m); } catch (e) { toast('Could not read ' + f.name, true); if (relinked) m.offline = true; else media.delete(m.id); continue; }
     added.push(m); renderBin();
     if (m.type === 'video') prepVideo(m); analyzeAudio(m);
-    if (relinked) toast('Relinked ' + m.name);
+    if (relinked && !opt.auto) toast('Relinked ' + m.name);
   }
   // empty timeline: shape the project to the footage (vertical phone clips → 9:16)
-  const v = !P.clips.length && added.find(m => m.type === 'video'), fr = v && footageFrame([{ kind: 'video', media: v.id, start: 0, in: 0, out: 1, speed: 1 }]);
+  const v = !opt.auto && !P.clips.length && added.find(m => m.type === 'video'), fr = v && footageFrame([{ kind: 'video', media: v.id, start: 0, in: 0, out: 1, speed: 1 }]);
   if (fr && fr !== `${P.settings.w}x${P.settings.h}`) {
     const [w, hh] = fr.split('x').map(Number);
     edit(() => { P.settings.w = w; P.settings.h = hh; }); resizePreview();
