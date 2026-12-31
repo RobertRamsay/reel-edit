@@ -6,6 +6,20 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const EPS = 1e-4;
+/* ---------- the desktop app around the page, if any ----------
+   HOST.post(message, file) and HOST.on((message, objects) => …). Windows: WebView2 (desktop/Program.cs), objects are
+   file handles. Mac and Linux: Electron (electron/projects.js), which puts files on an input made by hostInput. */
+const HOST_INPUTS = {};
+function hostInput(id) { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; return HOST_INPUTS[id] = i; }
+const WINAPP = !!(window.chrome && window.chrome.webview);
+const HOST = WINAPP ? {
+  post: (m, f) => f ? window.chrome.webview.postMessageWithAdditionalObjects(m, [f]) : window.chrome.webview.postMessage(m),
+  on: fn => window.chrome.webview.addEventListener('message', e => fn(e.data, [...(e.additionalObjects || [])])),
+} : window.reelHost ? {
+  post: (m, f) => window.reelHost.post(m, f),
+  on: fn => window.reelHost.on(m => { const i = m.input && HOST_INPUTS[m.input]; if (i) delete HOST_INPUTS[m.input]; fn(m, i ? [...i.files] : []); }),
+} : null;
+const DESKTOP = !!HOST;
 let _n = 0;
 const uid = p => p + Date.now().toString(36).slice(-4) + (++_n).toString(36) + Math.random().toString(36).slice(2, 4);
 function h(tag, attrs, ...kids) {

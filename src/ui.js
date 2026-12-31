@@ -752,7 +752,7 @@ function setProjPath(p) {
 function saveProject(as) {
   const json = JSON.stringify(projectJSON(), null, 1), name = projPath ? projPath.split(/[\\/]/).pop() : (P.name || 'project') + '.reel.json';
   savingState = snapState();
-  if (projPath && !as) return window.chrome.webview.postMessage({ type: 'save', path: projPath, json });
+  if (projPath && !as) return HOST.post({ type: 'save', path: projPath, json });
   // the desktop shell reports back once the file is really written (the Save dialog can be cancelled)
   if (!DESKTOP) { savedState = savingState; addRecentCopy(name, json); }
   download(new Blob([json], { type: 'application/json' }), name);
@@ -795,16 +795,16 @@ function addRecentCopy(name, json) {
 }
 /* finding a project's media again (desktop): projects store each file's path. The shell looks there, then for
    the same name and size next to the project or in a folder where another of its files was found. */
-function askPath(m, f) { try { window.chrome.webview.postMessageWithAdditionalObjects({ type: 'path', id: m.id }, [f]); } catch (e) { } }
+function askPath(m, f) { try { HOST.post({ type: 'path', id: m.id }, f); } catch (e) { } }
 function relinkMedia(dir) {
   const items = [...media.values()].filter(m => m.offline).map(m => ({ id: m.id, name: m.name, size: m.size || 0, path: m.path || null }));
-  if (DESKTOP && items.length) window.chrome.webview.postMessage({ type: 'relink', items, dir: dir || null });
+  if (DESKTOP && items.length) HOST.post({ type: 'relink', items, dir: dir || null });
 }
 async function onRelink(items, handles, onLoad) {
   let n = 0;
   for (let i = 0; i < items.length; i++) {
     const m = media.get(items[i].id); if (!m || !m.offline) continue; // relinked by hand meanwhile, or gone
-    try { const f = await handles[i].getFile(); f.diskPath = items[i].path; n += (await importFiles([f], { relink: m, auto: true, quiet: true })).length; } catch (e) { }
+    try { const f = handles[i].getFile ? await handles[i].getFile() : handles[i]; f.diskPath = items[i].path; n += (await importFiles([f], { relink: m, auto: true, quiet: true })).length; } catch (e) { }
   }
   if (!n && !onLoad) return;
   renderBin(); renderInsp(); dirtyPV = dirtyTL = true;
@@ -816,13 +816,13 @@ async function openProjectFile(f, url) {
   try {
     const s = await f.text(); loadProject(JSON.parse(s));
     if (!DESKTOP) addRecentCopy(f.name, s);
-    else if (url) window.chrome.webview.postMessage({ type: 'opened', url });
-    else window.chrome.webview.postMessageWithAdditionalObjects({ type: 'opened' }, [f]); // the shell can read a picked file's path
+    else if (url) HOST.post({ type: 'opened', url });
+    else HOST.post({ type: 'opened' }, f); // the shell can read a picked file's path
     relinkMedia();
   } catch (err) { toast('Could not open: ' + err.message, true); }
 }
 function openRecents() {
-  if (DESKTOP) return window.chrome.webview.postMessage({ type: 'recents' }); // answered with the list
+  if (DESKTOP) return HOST.post({ type: 'recents' }); // answered with the list
   showRecents(recentCopies().map(r => ({ name: r.name, note: new Date(r.at).toLocaleDateString(), remove: () => { try { localStorage.setItem('reeledit.recent', JSON.stringify(recentCopies().filter(x => x.name !== r.name))); } catch (e) { } openRecents(); }, title: 'The project as you last opened or saved it here', open: () => openProjectFile(new File([r.json], r.name)) })));
 }
 function showRecents(list) {
@@ -831,7 +831,7 @@ function showRecents(list) {
     if (P.clips.length && snapState() !== savedState && !confirm(`Open “${recentLabel(it.name)}”? Changes to this project that you haven't saved will be lost.`)) return;
     it.open();
   } })).concat('-', { label: 'Clear recents', act: () => {
-    if (DESKTOP) window.chrome.webview.postMessage({ type: 'forgetAll' }); else localStorage.removeItem('reeledit.recent');
+    if (DESKTOP) HOST.post({ type: 'forgetAll' }); else localStorage.removeItem('reeledit.recent');
     toast('Recent list cleared (the project files are kept)');
   } }) : [{ label: 'No recent projects yet', disabled: true }]);
 }
@@ -1038,7 +1038,7 @@ async function checkUpdates(manual) {
 }
 // desktop: the exe downloads the release zip, checks it and swaps itself in (see Updater in Program.cs)
 let updState = null; // null | 'downloading' | 'ready'
-const selfUpdate = () => DESKTOP && newRelease && newRelease.zip && newRelease.sha256;
+const selfUpdate = () => WINAPP && newRelease && newRelease.zip && newRelease.sha256;
 function openUpdate() {
   const j = newRelease; if (!j) return;
   if (updState === 'ready') return openRestart();
@@ -1047,15 +1047,15 @@ function openUpdate() {
     h('p', {}, `Build ${j.build} · released ${fmtDay(j.date)}. You have v${APP_VER.version} (build ${APP_VER.build}, ${fmtDay(APP_VER.date)}).`),
     j.notes ? h('p', { style: 'white-space:pre-line' }, j.notes) : null,
     h('p', { style: 'color:var(--tx2)' }, auto ? 'Downloads in the background while you keep working, then asks to restart. Your settings and autosave stay.'
-      : DESKTOP ? 'Download the new zip, close Reel Edit and replace ReelEdit.exe with the new one. Your settings and autosave stay.' : 'Download the new zip and open the new ReelEdit.html.'),
+      : WINAPP ? 'Download the new zip, close Reel Edit and replace ReelEdit.exe with the new one. Your settings and autosave stay.' : DESKTOP ? 'Get the new version from the Reel Edit page on itch.io, or update through the itch app. Your settings and autosave stay.' : 'Download the new zip and open the new ReelEdit.html.'),
     h('div', { class: 'foot' }, h('button', { onclick: closeModal }, 'Later'),
       auto ? h('button', { class: 'primary', disabled: updState === 'downloading', onclick: () => { startUpdate(); closeModal(); } }, updState === 'downloading' ? 'Downloading…' : 'Update')
-        : j.url ? h('button', { class: 'primary', onclick: () => { window.open(j.url, '_blank', 'noopener'); closeModal(); } }, 'Download') : null)));
+        : j.url ? h('button', { class: 'primary', onclick: () => { window.open(DESKTOP && !WINAPP ? 'https://polytricity.itch.io/reel-edit' : j.url, '_blank', 'noopener'); closeModal(); } }, 'Download') : null)));
 }
 function startUpdate() {
   if (updState) return;
   updState = 'downloading'; $('#upd').textContent = 'Downloading update…';
-  window.chrome.webview.postMessage({ type: 'update', url: newRelease.zip, sha256: newRelease.sha256 });
+  HOST.post({ type: 'update', url: newRelease.zip, sha256: newRelease.sha256 });
 }
 function onUpdateMsg(d) {
   const b = $('#upd');
@@ -1075,32 +1075,32 @@ function openRestart() {
     h('div', { class: 'foot' }, h('button', { onclick: closeModal }, 'Later'),
       h('button', { class: 'primary', disabled: !!EXP, onclick: () => {
         clearTimeout(asTimer); try { localStorage.setItem('reeledit.autosave', JSON.stringify({ ...projectJSON(), file: projPath })); } catch (e) { }
-        window.chrome.webview.postMessage({ type: 'restart' });
+        HOST.post({ type: 'restart' });
       } }, 'Restart now'))));
 }
 $('#ver').textContent = 'v' + APP_VER.version; $('#ver').title = verLine();
 $('#upd').onclick = openUpdate;
 setTimeout(() => checkUpdates(false), 4000); setInterval(() => checkUpdates(false), 6 * 3600e3);
 
-/* ---------- desktop shell bridge (ReelEdit.exe hosts this page in WebView2) ---------- */
-const DESKTOP = !!(window.chrome && window.chrome.webview);
+/* ---------- desktop shell messages (the bridge itself, HOST, is in core.js) ---------- */
 if (DESKTOP) {
   // files dropped on the exe / "Open with" arrive as URLs the shell streams from disk
-  window.chrome.webview.addEventListener('message', async e => {
-    const d = e.data; if (d && d.type === 'update') return onUpdateMsg(d);
+  HOST.on(async (d, objs) => {
+    if (d && d.type === 'update') return onUpdateMsg(d);
     if (d && d.type === 'path') {
       const m = media.get(d.id); if (!m) return;
       m.path = d.path; scheduleAutosave();
       return relinkMedia(d.path.replace(/[\\/][^\\/]*$/, '')); // the other missing files are probably in the same folder
     }
-    if (d && d.type === 'relink') return onRelink(d.items, e.additionalObjects || [], d.onLoad);
+    if (d && d.type === 'relink') return onRelink(d.items, objs, d.onLoad);
     if (d && d.type === 'project') return setProjPath(d.path);
     if (d && d.type === 'saved') { savedState = savingState; setProjPath(d.path); return toast('Saved ' + d.path.split(/[\\/]/).pop()); }
     if (d && d.type === 'saveFailed') return toast(`Not saved: ${d.msg} Ctrl+Shift+S saves it somewhere else.`, true);
-    if (d && d.type === 'recents') return showRecents(d.list.map(r => ({ name: r.name, note: r.dir, title: r.path, remove: () => window.chrome.webview.postMessage({ type: 'forget', path: r.path }), open: () => window.chrome.webview.postMessage({ type: 'openRecent', path: r.path }) })));
+    if (d && d.type === 'recents') return showRecents(d.list.map(r => ({ name: r.name, note: r.dir, title: r.path, remove: () => HOST.post({ type: 'forget', path: r.path }), open: () => HOST.post({ type: 'openRecent', path: r.path }) })));
     if (!d || d.type !== 'open') return;
     const files = [], urls = new Map();
-    for (const f of d.files) {
+    for (const f of objs) { f.diskPath = d.files[files.length].path; files.push(f); }
+    if (!objs.length) for (const f of d.files) {
       try { const r = await fetch(f.url); if (!r.ok) throw 0; const o = new File([await r.blob()], f.name); o.diskPath = f.path; files.push(o); urls.set(o, f.url); } catch (err) { toast('Could not open ' + f.name, true); }
     }
     const proj = files.find(f => /\.json$/i.test(f.name));

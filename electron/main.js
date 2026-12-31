@@ -3,6 +3,7 @@
 // the same everywhere, and turns the editor's downloads into a native Save dialog.
 const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron');
 const path = require('path');
+const projects = require('./projects');
 
 app.setName('Reel Edit');
 let lastDir = null, win = null;
@@ -16,8 +17,10 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1600, height: 950, minWidth: 1000, minHeight: 640, show: false,
     backgroundColor: '#14110d', title: 'Reel Edit', icon: path.join(__dirname, 'icon.png'),
-    webPreferences: { autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, spellcheck: false },
+    webPreferences: { autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false, spellcheck: false, preload: path.join(__dirname, 'preload.js') },
   });
+  projects.wire(win.webContents);
+  win.webContents.on('will-navigate', e => e.preventDefault()); // the page never leaves the editor
   win.once('ready-to-show', () => win.show());
   win.loadFile(path.join(__dirname, 'ReelEdit.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -29,7 +32,7 @@ function wireDownloads() {
   session.defaultSession.on('will-download', (e, item) => {
     const name = item.getFilename(), ext = path.extname(name).toLowerCase(), kind = KINDS[ext];
     const home = ext === '.json' ? 'documents' : ext === '.png' ? 'pictures' : ['.wav', '.m4a', '.mp3'].includes(ext) ? 'music' : 'videos';
-    let start; try { start = lastDir || app.getPath(home); } catch { start = app.getPath('home'); }
+    let start; try { start = (ext === '.json' && projects.projectDir()) || lastDir || app.getPath(home); } catch { start = app.getPath('home'); }
     const file = dialog.showSaveDialogSync(win, {
       title: ext === '.json' ? 'Save project' : ext === '.png' ? 'Save frame' : kind && ext !== '.mp4' && ext !== '.webm' ? 'Save audio' : 'Save exported video',
       defaultPath: path.join(start, name),
@@ -39,6 +42,7 @@ function wireDownloads() {
     const out = path.extname(file) ? file : file + ext;
     lastDir = path.dirname(out);
     item.setSavePath(out);
+    if (ext === '.json') item.once('done', (e2, state) => { if (state === 'completed') projects.projectAt(out, 'saved'); });
   });
 }
 

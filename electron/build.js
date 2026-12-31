@@ -16,7 +16,7 @@ const PROFILE = process.env.NOTARY_PROFILE || 'polytricity-notary';
 const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
 pkg.version = V.version; fs.writeFileSync(path.join(here, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 const app = path.join(here, 'app'); fs.rmSync(app, { recursive: true, force: true }); fs.mkdirSync(app);
-for (const f of ['main.js', 'package.json']) fs.copyFileSync(path.join(here, f), path.join(app, f));
+for (const f of ['main.js', 'preload.js', 'projects.js', 'package.json']) fs.copyFileSync(path.join(here, f), path.join(app, f));
 fs.copyFileSync(path.join(root, 'ReelEdit.html'), path.join(app, 'ReelEdit.html'));
 fs.copyFileSync(path.join(here, 'icons', 'icon_512.png'), path.join(app, 'icon.png'));
 
