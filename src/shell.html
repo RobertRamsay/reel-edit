@@ -196,6 +196,8 @@ button.rec.recon{background:var(--red);border-color:var(--red);color:#fff}
 #menu .mi span{flex:1}
 #menu .mi .mn{flex:0 1 auto;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx3);font-size:11px}
 #menu .mi:hover .mn{color:inherit}
+#menu .mi .mx{padding:0 5px;margin:-2px -4px -2px -8px;border:0;box-shadow:none;background:none;color:inherit;opacity:.55;font-size:12px;line-height:18px}
+#menu .mi .mx:hover{opacity:1;background:rgba(0,0,0,.25)}
 #menu .mi:hover{background:var(--acc);color:#1d0e02}
 #menu .mi:hover kbd{background:rgba(0,0,0,.15);color:#1d0e02;border-color:rgba(0,0,0,.2)}
 #menu .mi.dis{opacity:.4;pointer-events:none}
@@ -264,7 +266,7 @@ input,select,textarea{border-radius:3px;background:var(--ink)}
       <button id="bNew" title="New project">New</button>
       <button id="bOpen" title="Open project file (Ctrl+O)">Open</button>
       <button id="bRecent" title="Projects you opened or saved recently">Recent ▾</button>
-      <button id="bSave" title="Save project file (Ctrl+S)">Save</button>
+      <button id="bSave" title="Save project (Ctrl+S) · save as a new file (Ctrl+Shift+S)">Save</button>
     </div>
     <div class="grp">
       <button id="bUndo" title="Undo (Ctrl+Z)"><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>

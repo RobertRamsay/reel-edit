@@ -54,13 +54,14 @@ Source viewer
   straight onto the timeline.
 
 Projects
-  Ctrl+S saves a small .reel.json project file. Your media files stay where they are.
+  Ctrl+S saves a small .reel.json project file. Your media files stay where they are. In the desktop
+  app it saves back to the file you opened; Ctrl+Shift+S saves as a new file.
   The desktop app remembers where they are and reconnects them when you reopen the project. If you
   moved them, click an offline one in the bin to locate it; others in the same folder follow.
   In a browser, drop the same files back in and they relink automatically by file name. The app also autosaves the timeline in the browser, and on the next
   launch it offers to restore your last session.
   Recent lists the last 10 projects you opened or saved. In the desktop app it opens the file itself
-  (moved or deleted files are left out). In a browser it opens a copy kept from your last open or save.
+  (moved or deleted files are left out). The cross removes one from the list, never the file itself. In a browser it opens a copy kept from your last open or save.
 
 Proxies (heavy footage)
   Some clips are heavy to preview: 4K, 50/60 fps, or game/screen captures with a keyframe only every

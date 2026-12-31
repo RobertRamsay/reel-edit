@@ -237,9 +237,12 @@ sealed class MainForm : Form
         }
         else if (type == "opened")
         {   // a project loaded fine: from a file we served, or one picked in the Open dialog
-            if (m.TryGetProperty("url", out var u)) { if (served.TryGetValue(u.GetString().Split('/').Last(), out var p)) { Recents.Add(p); projectDir = Path.GetDirectoryName(p); } }
-            else if (e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault() is { } f && f.Path.Length > 0) { Recents.Add(f.Path); projectDir = Path.GetDirectoryName(f.Path); }
+            if (m.TryGetProperty("url", out var u)) { if (served.TryGetValue(u.GetString().Split('/').Last(), out var p)) ProjectAt(p, "project"); }
+            else if (e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault() is { } f && f.Path.Length > 0) ProjectAt(f.Path, "project");
         }
+        else if (type == "save") SaveProject(m.GetProperty("path").GetString(), m.GetProperty("json").GetString());
+        else if (type == "forget") { Recents.Remove(m.GetProperty("path").GetString()); _ = SendRecents(); }
+        else if (type == "forgetAll") Recents.Clear();
         else if (type == "path")
         {   // empty for sounds made in the app (recordings, clean copies): they aren't files on disk
             var file = e.AdditionalObjects.OfType<CoreWebView2File>().FirstOrDefault()?.Path;
@@ -291,6 +294,33 @@ sealed class MainForm : Form
         catch { return false; }
     }
 
+    readonly HashSet<string> projectFiles = new(StringComparer.OrdinalIgnoreCase); // opened or saved in this window
+
+    // tells the page which file its project lives in, so Ctrl+S goes back there
+    void ProjectAt(string path, string type)
+    {
+        projectFiles.Add(path); projectDir = Path.GetDirectoryName(path); Recents.Add(path);
+        web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, path }));
+    }
+
+    void SaveProject(string path, string json)
+    {
+        var tmp = path + ".tmp";
+        try
+        {   // only over project files the user has opened or saved: the page can't pick any other path
+            if (!projectFiles.Contains(path) && !Recents.Load().Contains(path, StringComparer.OrdinalIgnoreCase)) throw new Exception("this project's file isn't known any more.");
+            File.WriteAllText(tmp, json); // written beside it first, so a failure can't leave half a project
+            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            ProjectAt(path, "saved");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("save failed: " + ex);
+            try { File.Delete(tmp); } catch { }
+            web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "saveFailed", msg = ex.Message }));
+        }
+    }
+
     async Task SendRecents()
     {
         // off the UI thread: checking a file on a sleeping or missing drive can take seconds
@@ -323,7 +353,7 @@ sealed class MainForm : Form
                 using var dlg = new SaveFileDialog
                 {
                     FileName = suggested,
-                    InitialDirectory = lastSaveDir ?? Environment.GetFolderPath(ext == ".json" ? Environment.SpecialFolder.MyDocuments : ext == ".png" ? Environment.SpecialFolder.MyPictures : Environment.SpecialFolder.MyVideos),
+                    InitialDirectory = (ext == ".json" ? projectDir : null) ?? lastSaveDir ?? Environment.GetFolderPath(ext == ".json" ? Environment.SpecialFolder.MyDocuments : ext == ".png" ? Environment.SpecialFolder.MyPictures : Environment.SpecialFolder.MyVideos),
                     Filter = ext switch
                     {
                         ".mp4" => "MP4 video (*.mp4)|*.mp4",
@@ -351,8 +381,7 @@ sealed class MainForm : Form
                         op.StateChanged += (_, _) =>
                         {
                             if (op.State != CoreWebView2DownloadState.Completed) return;
-                            Recents.Add(file);
-                            web.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"saved\"}");
+                            ProjectAt(file, "saved");
                         };
                     }
                 }
@@ -381,7 +410,13 @@ static class Recents
         var list = Load();
         list.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
         list.Insert(0, path);
-        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(list.Take(Max))); }
+        Store(list.Take(Max));
+    }
+    public static void Remove(string path) => Store(Load().Where(p => !p.Equals(path, StringComparison.OrdinalIgnoreCase)));
+    public static void Clear() => Store(Array.Empty<string>());
+    static void Store(IEnumerable<string> list)
+    {
+        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(list)); }
         catch (Exception ex) { Log.Write("recent list not saved: " + ex.Message); }
     }
 }

@@ -341,7 +341,7 @@ function inspReframe() {
     rowR('Position X', () => f.x, v => set({ x: v }), { min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + '%', def: 0.5 }),
     rowR('Position Y', () => f.y, v => set({ y: v }), { min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + '%', def: 0.5 }),
     rowR('Zoom', () => f.z, v => set({ z: v }), { min: 1, max: RF_ZMAX, step: 0.01, fmt: v => v.toFixed(2) + '×', def: 1 }),
-    h('div', { class: 'note' }, 'Drag in the viewer to move the window, scroll to zoom, double-click to centre. 1× is the full height of the frame.' + (n ? ' With keys, every change keys the playhead.' : ''))));
+    h('div', { class: 'note' }, 'Drag in the viewer to move the window (hold Shift to keep it straight), scroll to zoom, double-click to centre. 1× is the full height of the frame.' + (n ? ' With keys, every change keys the playhead.' : ''))));
   B.append(sec(['Keyframes', n ? h('button', { onclick: () => edit(() => { R.x = f.x; R.y = f.y; R.z = f.z; R.keys = []; }, 'Keyframes cleared — framing held where it was') }, 'Clear all') : null],
     h('div', { class: 'stat' }, 'Keys', h('b', {}, n ? `${n}${ki >= 0 ? ' · on one now' : ''}` : 'none — one framing for the whole video')),
     h('div', { class: 'btnrow' },
@@ -384,7 +384,8 @@ function showMenu(x, y, items) {
     if (it === '-') { m.append(h('div', { class: 'sep' })); continue; }
     if (it.head) { m.append(h('div', { class: 'mh' }, it.head)); continue; }
     if (it.chips) { m.append(h('div', { class: 'chips' }, it.label ? h('span', { class: 'cl' }, it.label) : null, it.chips.map(ch => h('button', { class: (ch.on ? 'on ' : '') + (ch.cls || ''), style: ch.style || '', title: ch.title || '', onclick: () => { hideMenu(); ch.act(); } }, ch.label || '')))); continue; }
-    const b = h('div', { class: 'mi' + (it.disabled ? ' dis' : ''), title: it.title || '' }, h('span', {}, it.label), it.note ? h('span', { class: 'mn' }, it.note) : null, it.key ? h('kbd', {}, it.key) : null);
+    const b = h('div', { class: 'mi' + (it.disabled ? ' dis' : ''), title: it.title || '' }, h('span', {}, it.label), it.note ? h('span', { class: 'mn' }, it.note) : null, it.key ? h('kbd', {}, it.key) : null,
+      it.remove ? h('button', { class: 'mx', title: 'Remove from this list (the file is kept)', onclick: e => { e.stopPropagation(); it.remove(); } }, '✕') : null);
     b.addEventListener('click', () => { hideMenu(); it.act(); });
     m.append(b);
   }
@@ -514,7 +515,7 @@ addEventListener('keydown', e => {
   if (ctrl) {
     switch (lk) {
       case 'z': sh ? redo() : undo(); break; case 'y': redo(); break;
-      case 's': saveProject(); break; case 'o': $('#projIn').click(); break; case 'e': openExport(); break; case 'i': $('#fileIn').click(); break;
+      case 's': if (!e.repeat) saveProject(sh); break; case 'o': $('#projIn').click(); break; case 'e': openExport(); break; case 'i': $('#fileIn').click(); break;
       case 'k': cmdSplit(); break; case 't': cmdAddXfade(); break; case 'd': cmdDuplicate(); break;
       case 'c': cmdCopy(); break; case 'x': if (sh) edit(() => { P.inPt = P.outPt = null; }, 'In/Out cleared'); else cmdCopy(true); break; case 'v': cmdPaste(); break;
       case 'a': UI.sel = new Set(P.clips.filter(c => !trackOf(c).locked).map(c => c.id)); UI.selXf = null; renderInsp(); dirtyTL = true; break;
@@ -574,8 +575,8 @@ function openHelp() {
     h('h3', {}, 'Playback'), K('Play / pause', 'Space'), K('Shuttle back / stop / fwd (tap again = faster)', 'J / K / L'), K('Step frame (Shift = 1 s)', '← / →'), K('Prev / next edit point', '↑ / ↓'), K('Prev / next marker', '[ / ]'), K('Start / end', 'Home / End'), K('Loop', 'Ctrl+L'), K('Toggle Source / Timeline viewer', 'Tab'),
     h('h3', {}, 'Editing'), K('Split at playhead', 'S / Ctrl+K'), K('Ripple-trim start / end to playhead', 'Q / W'), K('Add transition at nearest cut', 'Ctrl+T'), K('Delete / ripple delete', 'Del / Shift+Del'), K('Copy / cut / paste at playhead', 'Ctrl+C / Ctrl+X / Ctrl+V'), K('Duplicate after selection', 'Ctrl+D'), K('Nudge clip 1 frame (Shift = 10)', 'Alt+← / Alt+→'), K('Undo / redo', 'Ctrl+Z / Ctrl+Shift+Z'), K('Add title', 'Shift+T'), K('Select all', 'Ctrl+A'),
     h('h3', {}, 'Source → timeline (bin item or Source viewer)'), K('Mark in / out (Alt clears)', 'I / O'), K('Append to end of target track', 'E'), K('Insert at playhead (pushes right)', ','), K('Overwrite at playhead', '.'),
-    h('h3', {}, 'Tools & modes'), K('Select / Blade / Slip', 'V / B / Y'), K('Snapping', 'N'), K('Auto cross-fade', 'X'), K('Ripple mode', 'R'), K('Marker (tap while playing)', 'M'), K('Zoom in / out / fit', '= / - / \\'), K('Safe-area guides', 'G'), K('Playback sync readout', 'Shift+D'), K('Proxies on / off', 'P'), K('Export / Save / Open', 'Ctrl+E / Ctrl+S / Ctrl+O'),
-    h('h3', {}, 'Mouse'), K('Move · duplicate · insert-drop · no snap', 'Drag / Alt / Ctrl / Shift'), K('Roll a cut between two clips', 'Alt+drag edge'), K('Fade handles', 'Top-corner dots'), K('Move / copy a reframe key (9:16 view)', 'Ctrl+drag / Alt+drag'), K('Zoom timeline / scroll tracks', 'Ctrl+wheel / Shift+wheel'), K('Pan', 'Middle-drag'), K('Hover-scrub a bin thumbnail', 'Mouse over'),
+    h('h3', {}, 'Tools & modes'), K('Select / Blade / Slip', 'V / B / Y'), K('Snapping', 'N'), K('Auto cross-fade', 'X'), K('Ripple mode', 'R'), K('Marker (tap while playing)', 'M'), K('Zoom in / out / fit', '= / - / \\'), K('Safe-area guides', 'G'), K('Playback sync readout', 'Shift+D'), K('Proxies on / off', 'P'), K('Export / Save / Open', 'Ctrl+E / Ctrl+S / Ctrl+O'), K('Save as a new file', 'Ctrl+Shift+S'),
+    h('h3', {}, 'Mouse'), K('Move · duplicate · insert-drop · no snap', 'Drag / Alt / Ctrl / Shift'), K('Roll a cut between two clips', 'Alt+drag edge'), K('Fade handles', 'Top-corner dots'), K('Move / copy a reframe key (9:16 view)', 'Ctrl+drag / Alt+drag'), K('Keep a 9:16 viewer drag straight', 'Shift'), K('Zoom timeline / scroll tracks', 'Ctrl+wheel / Shift+wheel'), K('Pan', 'Middle-drag'), K('Hover-scrub a bin thumbnail', 'Mouse over'),
   ), h('p', { html: '<b>Auto cross-fade:</b> with <kbd>X</kbd> on, drag a clip so it overlaps its neighbour and the overlap becomes a transition (video and audio). Drop a clip <i>inside</i> a longer one and it is spliced in with fades on both sides. Turn it off and drops overwrite instead (red preview). <b>Ripple</b> (<kbd>R</kbd>) makes deletes and trims pull later clips along.<br><b>Beat editing:</b> select your music clip → <b>♪ Beats</b> drops markers on the beat; everything snaps to them. Select a bunch of clips → <b>Cut to beat</b> in the inspector lays them out on the beat grid.<br><b>Export</b> decodes every frame exactly and writes an MP4 faster than real time, straight from your original files. Projects save as small <code>.reel.json</code> files; re-import the media and it relinks automatically by file name.' }),
     h('div', { class: 'foot' }, h('span', { class: 'ver' }, verLine()), h('button', { onclick: () => checkUpdates(true) }, 'Check for updates'), h('button', { class: 'primary', onclick: closeModal }, 'Got it'))));
 }
@@ -736,19 +737,27 @@ function grabFrame() {
 
 /* ---------- project save / load / autosave ---------- */
 function projectJSON() {
-  return { app: 'ReelEdit', v: 1, saved: new Date().toISOString(), project: JSON.parse(snapState()),
+  return { app: 'ReelEdit', v: 1, saved: new Date().toISOString(), view: UI.view, project: JSON.parse(snapState()),
     media: [...media.values()].map(m => ({ id: m.id, name: m.name, size: m.size, type: m.type, duration: isFinite(m.duration) ? m.duration : null, w: m.w, h: m.h, markIn: m.markIn ?? null, markOut: m.markOut ?? null, picOnly: !!m.picOnly, path: m.path || null })) };
 }
-function saveProject() {
-  const json = JSON.stringify(projectJSON(), null, 1), name = (P.name || 'project') + '.reel.json';
+let projPath = null; // desktop: the file this project was opened from or saved to
+function setProjPath(p) {
+  projPath = p || null; scheduleAutosave();
+  $('#bSave').title = `Save project${projPath ? ' to ' + projPath : ''} (Ctrl+S) · save as a new file (Ctrl+Shift+S)`;
+}
+function saveProject(as) {
+  const json = JSON.stringify(projectJSON(), null, 1), name = projPath ? projPath.split(/[\\/]/).pop() : (P.name || 'project') + '.reel.json';
   savingState = snapState();
+  if (projPath && !as) return window.chrome.webview.postMessage({ type: 'save', path: projPath, json });
   // the desktop shell reports back once the file is really written (the Save dialog can be cancelled)
   if (!DESKTOP) { savedState = savingState; addRecentCopy(name, json); }
-  download(new Blob([json], { type: 'application/json' }), name); toast('Project saved ' + (DESKTOP ? '(media files stay where they are)' : '(media stays where it is — re-import to relink)'));
+  download(new Blob([json], { type: 'application/json' }), name);
+  if (!DESKTOP) toast('Project saved (media stays where it is — re-import to relink)');
 }
 function loadProject(o) {
   if (!o || o.app !== 'ReelEdit' || !o.project) throw new Error('Not a Reel Edit project');
   if (UI.playing) pause();
+  setProjPath(null); // until the shell says where this one lives: Ctrl+S must never hit the previous project's file
   const idMap = {};
   for (const mm of o.media || []) {
     const ex = [...media.values()].find(x => !x.offline && x.name === mm.name && (!mm.size || x.size === mm.size));
@@ -762,7 +771,9 @@ function loadProject(o) {
   HIST.undo = []; HIST.redo = []; updUndoBtns();
   UI.sel.clear(); UI.selXf = null; UI.targetV = UI.targetA = null; UI.t = 0;
   $('#xfType').value = P.settings.xfType; $('#xfDur').value = P.settings.xfDur;
-  afterRestore(); renderBin(); zoomFit(); savedState = snapState();
+  afterRestore(); renderBin(); zoomFit();
+  rfToggleView(o.view === 'reframe' && rfPossible()); // back in the 9:16 view if it was saved there
+  savedState = snapState();
   const off = [...media.values()].filter(m => m.offline && P.clips.some(c => c.media === m.id)).length;
   if (off && !DESKTOP) toast(`${off} media file${off > 1 ? 's' : ''} offline — drop the files in to relink`, true); else toast('Project loaded');
 }
@@ -808,18 +819,21 @@ async function openProjectFile(f, url) {
 }
 function openRecents() {
   if (DESKTOP) return window.chrome.webview.postMessage({ type: 'recents' }); // answered with the list
-  showRecents(recentCopies().map(r => ({ name: r.name, note: new Date(r.at).toLocaleDateString(), title: 'The project as you last opened or saved it here', open: () => openProjectFile(new File([r.json], r.name)) })));
+  showRecents(recentCopies().map(r => ({ name: r.name, note: new Date(r.at).toLocaleDateString(), remove: () => { try { localStorage.setItem('reeledit.recent', JSON.stringify(recentCopies().filter(x => x.name !== r.name))); } catch (e) { } openRecents(); }, title: 'The project as you last opened or saved it here', open: () => openProjectFile(new File([r.json], r.name)) })));
 }
 function showRecents(list) {
   const r = $('#bRecent').getBoundingClientRect();
-  showMenu(r.left, r.bottom + 4, list.length ? list.map(it => ({ label: recentLabel(it.name), note: it.note, title: it.title, act: () => {
+  showMenu(r.left, r.bottom + 4, list.length ? list.map(it => ({ label: recentLabel(it.name), note: it.note, title: it.title, remove: it.remove, act: () => {
     if (P.clips.length && snapState() !== savedState && !confirm(`Open “${recentLabel(it.name)}”? Changes to this project that you haven't saved will be lost.`)) return;
     it.open();
-  } })) : [{ label: 'No recent projects yet', disabled: true }]);
+  } })).concat('-', { label: 'Clear recents', act: () => {
+    if (DESKTOP) window.chrome.webview.postMessage({ type: 'forgetAll' }); else localStorage.removeItem('reeledit.recent');
+    toast('Recent list cleared (the project files are kept)');
+  } }) : [{ label: 'No recent projects yet', disabled: true }]);
 }
 let asTimer = 0;
 let frameSwap = false; // withFrame has the project's frame swapped for an export — don't autosave that
-function scheduleAutosave() { clearTimeout(asTimer); if (frameSwap) return; asTimer = setTimeout(() => { try { localStorage.setItem('reeledit.autosave', JSON.stringify(projectJSON())); } catch (e) { } }, 900); }
+function scheduleAutosave() { clearTimeout(asTimer); if (frameSwap) return; asTimer = setTimeout(() => { try { localStorage.setItem('reeledit.autosave', JSON.stringify({ ...projectJSON(), file: projPath })); } catch (e) { } }, 900); }
 function savePrefs() { try { localStorage.setItem('reeledit.prefs', JSON.stringify({ snap: UI.snap, autoX: UI.autoX, ripple: UI.ripple, tlh: getComputedStyle($('#app')).getPropertyValue('--tlh') })); } catch (e) { } }
 function loadPrefs() {
   try {
@@ -831,7 +845,7 @@ function loadPrefs() {
 function newProject() {
   if (P.clips.length && !confirm('Start a new project? The timeline is cleared (your media bin is kept).')) return;
   if (UI.playing) pause();
-  P.clips = []; P.markers = []; P.inPt = P.outPt = null; P.name = 'Untitled Reel'; P.reframe = null; defaultTracks();
+  P.clips = []; P.markers = []; P.inPt = P.outPt = null; P.name = 'Untitled Reel'; P.reframe = null; defaultTracks(); setProjPath(null);
   HIST.undo = []; HIST.redo = []; updUndoBtns(); UI.sel.clear(); UI.selXf = null; UI.t = 0; UI.sx = 0;
   afterRestore(); renderBin();
 }
@@ -840,7 +854,7 @@ function newProject() {
 $('#bImport').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; const r = pendingRelink; pendingRelink = null; await importFiles(fs, { relink: r && fs.length === 1 ? r : null }); renderBin(); };
 $('#projIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
-$('#bNew').onclick = newProject; $('#bOpen').onclick = () => $('#projIn').click(); $('#bRecent').onclick = openRecents; $('#bSave').onclick = saveProject;
+$('#bNew').onclick = newProject; $('#bOpen').onclick = () => $('#projIn').click(); $('#bRecent').onclick = openRecents; $('#bSave').onclick = () => saveProject();
 $('#bUndo').onclick = undo; $('#bRedo').onclick = redo; $('#bHelp').onclick = openHelp; $('#bExport').onclick = openExport;
 $('#projName').onchange = e => { edit(() => { P.name = e.target.value.trim() || 'Untitled Reel'; }); };
 $('#binFilter').oninput = renderBin;
@@ -894,7 +908,7 @@ addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { drag
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => { e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true; if (e.dataTransfer.files.length) { await importFiles([...e.dataTransfer.files]); renderBin(); } });
 addEventListener('pointerdown', ensureAudio, { once: true });
-addEventListener('beforeunload', e => { if (P.clips.length) { try { localStorage.setItem('reeledit.autosave', JSON.stringify(projectJSON())); } catch (_) { } } });
+addEventListener('beforeunload', e => { if (P.clips.length) { try { localStorage.setItem('reeledit.autosave', JSON.stringify({ ...projectJSON(), file: projPath })); } catch (_) { } } });
 
 /* ---------- guides & meter ---------- */
 function buildGuides() {
@@ -991,7 +1005,7 @@ function boot() {
     if (s && s.project && s.project.clips && s.project.clips.length) {
       const bn = $('#banner'); bn.innerHTML = '';
       bn.append(h('span', {}, `Restore your last session “${s.project.name}” (${s.project.clips.length} clips, ${new Date(s.saved).toLocaleString()})?${DESKTOP ? '' : " You'll re-drop the media files to relink them."}`),
-        h('button', { class: 'primary', onclick: () => { bn.hidden = true; try { loadProject(s); relinkMedia(); } catch (e) { toast(e.message, true); } } }, 'Restore'),
+        h('button', { class: 'primary', onclick: () => { bn.hidden = true; try { loadProject(s); setProjPath(s.file); savedState = null; relinkMedia(); } catch (e) { toast(e.message, true); } } }, 'Restore'),
         h('button', { onclick: () => { bn.hidden = true; } }, 'Dismiss'));
       bn.hidden = false;
     }
@@ -1056,7 +1070,7 @@ function openRestart() {
     media ? h('p', { style: 'color:var(--tx2)' }, 'Your timeline is autosaved and offered back after the restart; your media files are found again by themselves.') : null,
     h('div', { class: 'foot' }, h('button', { onclick: closeModal }, 'Later'),
       h('button', { class: 'primary', disabled: !!EXP, onclick: () => {
-        clearTimeout(asTimer); try { localStorage.setItem('reeledit.autosave', JSON.stringify(projectJSON())); } catch (e) { }
+        clearTimeout(asTimer); try { localStorage.setItem('reeledit.autosave', JSON.stringify({ ...projectJSON(), file: projPath })); } catch (e) { }
         window.chrome.webview.postMessage({ type: 'restart' });
       } }, 'Restart now'))));
 }
@@ -1076,8 +1090,10 @@ if (DESKTOP) {
       return relinkMedia(d.path.replace(/[\\/][^\\/]*$/, '')); // the other missing files are probably in the same folder
     }
     if (d && d.type === 'relink') return onRelink(d.items, e.additionalObjects || [], d.onLoad);
-    if (d && d.type === 'saved') { savedState = savingState; return; }
-    if (d && d.type === 'recents') return showRecents(d.list.map(r => ({ name: r.name, note: r.dir, title: r.path, open: () => window.chrome.webview.postMessage({ type: 'openRecent', path: r.path }) })));
+    if (d && d.type === 'project') return setProjPath(d.path);
+    if (d && d.type === 'saved') { savedState = savingState; setProjPath(d.path); return toast('Saved ' + d.path.split(/[\\/]/).pop()); }
+    if (d && d.type === 'saveFailed') return toast(`Not saved: ${d.msg} Ctrl+Shift+S saves it somewhere else.`, true);
+    if (d && d.type === 'recents') return showRecents(d.list.map(r => ({ name: r.name, note: r.dir, title: r.path, remove: () => window.chrome.webview.postMessage({ type: 'forget', path: r.path }), open: () => window.chrome.webview.postMessage({ type: 'openRecent', path: r.path }) })));
     if (!d || d.type !== 'open') return;
     const files = [], urls = new Map();
     for (const f of d.files) {

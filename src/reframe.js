@@ -80,7 +80,7 @@ function rfToggleView(on = UI.view !== 'reframe') {
   UI.view = on ? 'reframe' : 'main';
   if (on && UI.mode !== 'timeline') setMode('timeline');
   $('#tabRF').classList.toggle('on', on); $('#viewer').classList.toggle('reframe', on);
-  resizePreview(); renderInsp(); dirtyTL = true;
+  resizePreview(); renderInsp(); dirtyTL = true; scheduleAutosave();
 }
 
 /* ---------- viewer: drag to position, scroll to zoom ---------- */
@@ -92,17 +92,25 @@ function rfToggleView(on = UI.view !== 'reframe') {
     e.preventDefault(); st.setPointerCapture(e.pointerId);
     // start from where the window is on screen (its stored centre can sit past a frame edge after a zoom)
     const r = rfRect(UI.t);
-    drag = { x0: e.clientX, y0: e.clientY, cx: r.sx + r.sw / 2, cy: r.sy + r.sh / 2, k: r.sw / st.getBoundingClientRect().width };
+    drag = { x0: e.clientX, y0: e.clientY, cx: r.sx + r.sw / 2, cy: r.sy + r.sh / 2, k: r.sw / st.getBoundingClientRect().width, x: e.clientX, y: e.clientY, axis: null };
     beginEdit(); if (UI.playing) pause();
   });
-  st.addEventListener('pointermove', e => {
-    if (!drag) return;
-    const dx = (e.clientX - drag.x0) * drag.k, dy = (e.clientY - drag.y0) * drag.k;
+  const move = shift => {
+    let dx = (drag.x - drag.x0) * drag.k, dy = (drag.y - drag.y0) * drag.k;
     // dragging moves the picture, so the window moves the other way; pinned to the frame edges
     const r0 = rfRect(UI.t), W = P.settings.w, H = P.settings.h;
+    // Shift: keep to the direction dragged furthest so far, on the line the drag started from. The choice holds
+    // until Shift is let go. A direction with no room to move (up/down at 1×) is never picked.
+    if (!shift) drag.axis = null;
+    else if (!drag.axis && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 3)
+      drag.axis = r0.sh > H - 1 ? 'x' : r0.sw > W - 1 ? 'y' : Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    if (drag.axis === 'x') dy = 0; else if (drag.axis === 'y') dx = 0;
     rfSet({ x: clamp(drag.cx - dx, r0.sw / 2, W - r0.sw / 2) / W, y: clamp(drag.cy - dy, r0.sh / 2, H - r0.sh / 2) / H });
     dirtyPV = dirtyTL = true; rfInfo();
-  });
+  };
+  st.addEventListener('pointermove', e => { if (!drag) return; drag.x = e.clientX; drag.y = e.clientY; move(e.shiftKey); });
+  // pressing or letting go of Shift takes effect without waiting for the mouse to move
+  for (const ev of ['keydown', 'keyup']) addEventListener(ev, e => { if (drag && e.key === 'Shift' && !e.repeat) move(ev === 'keydown'); });
   const end = () => { if (!drag) return; drag = null; endEdit(); changed(); };
   st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
   let wheelT = 0;
